@@ -3,9 +3,7 @@ from itertools import batched
 from apps.movies.core.domain.movie_vector import MovieVector
 from apps.movies.core.ports.queries.movies_query_service import MoviesQueryService
 from apps.movies.core.ports.requires.movie_vectors_repo import MovieVectorsRepository
-from apps.movies.core.service.vector_representation_service import (
-    VectorRepresentationService,
-)
+from apps.movies.core.ports.requires.text_vectorizer import TextVectorizer
 from apps.shared.core.ports.transactions import TransactionManager
 
 BATCH_SIZE = 100
@@ -16,7 +14,7 @@ class MovieVectorsGenerationService:
         self,
         movie_vectors_repo: MovieVectorsRepository,
         movies_query_service: MoviesQueryService,
-        vector_representation_service: VectorRepresentationService,
+        vector_representation_service: TextVectorizer,
         transactions: TransactionManager,
     ) -> None:
         self._movies_query_service = movies_query_service

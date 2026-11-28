@@ -5,35 +5,37 @@ description = "FastAPI service for searching and recommending movies by plot des
 requires-python = ">=3.12,<3.13"
 # Direct dependencies only; exact versions (incl. transitive) are pinned in uv.lock.
 dependencies = [
-    "alembic>=1.12.0",
-    "dependency-injector>=4.43.0",
+    "alembic>=1.20.1",
+    "dependency-injector>=4.49.1",
     "en-core-web-sm",
-    "fastapi>=0.100.0",
-    "gensim>=4.3.3",
-    "numpy>=1.26.4",
+    "fastapi>=0.165.0",
+    "gensim>=4.4",
+    "numpy>=2",
     "pgvector>=0.5.1",
-    "psycopg2-binary>=2.9.10",
-    "pydantic>=2.9.1",
-    "pydantic-settings>=2.6,<2.7",
-    "spacy>=3.7.5,<3.8",  # 3.7.6 is yanked and has no linux/aarch64 wheels
-    "sqlalchemy>=2.0.21",
-    "uvicorn>=0.23.0",
+    "psycopg2-binary>=2.9.13",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.3",
+    "spacy>=3.8",
+    "sqlalchemy>=2.1",
+    "uvicorn>=0.55.0",
 ]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pyright>=1.1.414",
-    "pytest>=8.3.3",
-    "ruff==0.6.4",  # keep in sync with rev in .pre-commit-config.yaml
+    "pytest>=9.2.0",
+    "ruff==0.17.6",  # keep in sync with rev in .pre-commit-config.yaml
+    "testcontainers[postgres]>=4.15.0",
 ]
 
 [tool.uv]
 package = false  # application, not a library: don't build/install the project itself
 
 [tool.uv.sources]
-en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.7.1/en_core_web_sm-3.7.1-py3-none-any.whl" }
+en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
 
 [tool.ruff]
 target-version = "py312"
@@ -87,3 +89,15 @@ pythonVersion = "3.12"
 venvPath = "."
 venv = ".venv"
 typeCheckingMode = "standard"
+
+[tool.pytest.ini_options]
+testpaths = ["apps/tests"]
+addopts = "-ra"
+markers = [
+    "integration: needs Docker (PostgreSQL + pgvector via testcontainers)",
+]
+filterwarnings = [
+    "error::DeprecationWarning:apps.*",
+    # Starlette 1.x prefers the httpx2 package for TestClient; httpx still works.
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]

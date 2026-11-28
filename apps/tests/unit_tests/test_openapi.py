@@ -1,0 +1,62 @@
+from typing import Any
+
+import pytest
+from pydantic import BaseModel
+
+from apps.main import app
+from apps.movies.core.ports.dto.movie import MovieDTO
+from apps.reviews.core.ports.comands.review import ReviewPublicCommand
+from apps.reviews.core.ports.comands.review_delete_command import (
+    ReviewDeletePublicCommand,
+)
+from apps.reviews.core.ports.dto.review import ReviewDTO
+from apps.users.core.ports.comands.user import UserPublicCommand
+
+MODELS_WITH_EXAMPLES: list[type[BaseModel]] = [
+    UserPublicCommand,
+    ReviewPublicCommand,
+    ReviewDeletePublicCommand,
+    MovieDTO,
+    ReviewDTO,
+]
+
+
+def _operations() -> list[tuple[str, str, dict[str, Any]]]:
+    paths: dict[str, dict[str, dict[str, Any]]] = app.openapi()["paths"]
+    return [
+        (path, method, operation)
+        for path, methods in paths.items()
+        for method, operation in methods.items()
+    ]
+
+
+@pytest.mark.parametrize(
+    ("path", "method", "operation"), _operations(), ids=lambda v: str(v)[:40]
+)
+def test_every_operation_has_summary(
+    path: str, method: str, operation: dict[str, Any]
+) -> None:
+    assert operation.get("summary"), f"{method.upper()} {path} has no summary"
+
+
+@pytest.mark.parametrize("model", MODELS_WITH_EXAMPLES, ids=lambda m: m.__name__)
+def test_model_examples_pass_model_validation(model: type[BaseModel]) -> None:
+    examples = model.model_json_schema().get("examples")
+
+    assert examples, f"{model.__name__} has no examples"
+    for example in examples:
+        model.model_validate(example)
+
+
+def test_all_schemas_with_examples_are_covered() -> None:
+    schemas: dict[str, dict[str, Any]] = app.openapi()["components"]["schemas"]
+    with_examples = {name for name, schema in schemas.items() if "examples" in schema}
+
+    assert with_examples <= {model.__name__ for model in MODELS_WITH_EXAMPLES}
+
+
+def test_misspelled_description_path_is_deprecated() -> None:
+    paths = app.openapi()["paths"]
+
+    assert paths["/movies/by_desription/{description}"]["get"]["deprecated"] is True
+    assert "deprecated" not in paths["/movies/by_description/{description}"]["get"]

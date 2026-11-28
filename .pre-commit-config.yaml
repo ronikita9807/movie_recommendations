@@ -5,7 +5,7 @@
 # virtualenv and see the real dependencies (sqlalchemy, pydantic, fastapi...).
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: v6.0.0
     hooks:
       - id: trailing-whitespace
       - id: end-of-file-fixer
@@ -21,9 +21,9 @@ repos:
       - id: uv-lock  # uv.lock must match pyproject.toml
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.6.4  # keep in sync with ruff in [dependency-groups] dev
+    rev: v0.17.6  # keep in sync with ruff in [dependency-groups] dev
     hooks:
-      - id: ruff
+      - id: ruff-check
         args: ["--fix"]
       - id: ruff-format
 

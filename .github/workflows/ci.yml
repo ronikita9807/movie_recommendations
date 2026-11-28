@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint and type check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.8.23"  # keep in sync with docker/Dockerfile
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Cache pre-commit environments
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+      - name: Run pre-commit (ruff, mypy, pyright, uv.lock, ...)
+        run: uv run --frozen pre-commit run --all-files --show-diff-on-failure
+
+  test:
+    name: Tests
+    runs-on: ubuntu-latest  # has Docker: integration tests run against pgvector
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.8.23"
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Pull Postgres + pgvector image
+        run: docker pull pgvector/pgvector:pg15
+      - name: Run tests
+        run: uv run --frozen pytest
