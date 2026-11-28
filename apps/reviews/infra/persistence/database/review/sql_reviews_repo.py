@@ -1,45 +1,41 @@
 from pydantic import UUID4
 from sqlalchemy import delete, select
-from sqlalchemy.orm import Session
 
 from apps.reviews.core.domain.review import Review
 from apps.reviews.core.ports.comands.review import ReviewPublicCommand
 from apps.reviews.core.ports.requires.reviews_repo import ReviewsRepository
 from apps.reviews.infra.persistence.database.review.review import ReviewRow
 from apps.reviews.infra.persistence.database.review.serializer import serialize_review
+from apps.shared.infra.persistence.database.session import DatabaseSessionManager
 
 
 class PostgreSQLReviewsRepository(ReviewsRepository):
-    def __init__(self, session: Session):
-        self.session = session
+    """Works inside a transaction opened by the calling service."""
+
+    def __init__(self, session_manager: DatabaseSessionManager) -> None:
+        self._db = session_manager
 
     def save(self, review: Review) -> None:
-        review_row = serialize_review(review)
-        with self.session.begin():
-            self.session.add(review_row)
+        self._db.session.add(serialize_review(review))
 
     def update(self, command: ReviewPublicCommand) -> None:
-        with self.session.begin():
-            stmt = select(ReviewRow).where(
-                ReviewRow.movie_id == command.movie_id,
-                ReviewRow.user_id == command.user_id,
-            )
-            existing = self.session.execute(stmt).scalar_one_or_none()
-            if not existing:
-                return
-            existing.text = command.text
-            existing.score = command.score
-            self.session.merge(existing)
+        stmt = select(ReviewRow).where(
+            ReviewRow.movie_id == command.movie_id,
+            ReviewRow.user_id == command.user_id,
+        )
+        existing = self._db.session.execute(stmt).scalar_one_or_none()
+        if not existing:
+            return
+        # The row is attached to the session: changes are flushed on commit.
+        existing.text = command.text
+        existing.score = command.score
 
     def delete_by_id(self, movie_id: UUID4, user_id: UUID4) -> None:
         stmt = delete(ReviewRow).where(
             ReviewRow.movie_id == movie_id,
             ReviewRow.user_id == user_id,
         )
-        with self.session.begin():
-            self.session.execute(stmt)
+        self._db.session.execute(stmt)
 
     def delete(self) -> None:
-        stmt = delete(ReviewRow)
-        with self.session.begin():
-            self.session.execute(stmt)
+        self._db.session.execute(delete(ReviewRow))

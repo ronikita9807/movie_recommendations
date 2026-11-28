@@ -30,7 +30,8 @@ from apps.reviews.infra.persistence.database.review.sql_reviews_repo import (
 from apps.reviews.infra.queries.sql_reviews_query_service import (
     PostgreSQLReviewsQueryService,
 )
-from apps.shared.infra.persistence.database.base import get_session
+from apps.shared.infra.persistence.database.base import DATABASE_URL
+from apps.shared.infra.persistence.database.session import DatabaseSessionManager
 from apps.users.core.service.users_creation_service import UsersCreationService
 from apps.users.infra.persistence.database.user.sql_users_repo import (
     PostgreSQLUsersRepository,
@@ -47,35 +48,48 @@ class Container(containers.DeclarativeContainer):
         ]
     )
 
-    session = providers.Singleton(get_session)
+    # Provider choice:
+    # - ThreadSafeSingleton for objects created lazily on the first request:
+    #   endpoints run in a threadpool, and two concurrent first requests must
+    #   not build two engines or load the 3.4 GB word2vec model twice.
+    # - Singleton for stateless repositories/services: they hold no session,
+    #   the per-request session comes from DatabaseSessionManager.
+    db = providers.ThreadSafeSingleton(DatabaseSessionManager, url=DATABASE_URL)
 
-    movies_repo = providers.Singleton(PostgreSQLMoviesRepository, session=session)
+    movies_repo = providers.Singleton(PostgreSQLMoviesRepository, session_manager=db)
     movie_vectors_repo = providers.Singleton(
-        PostgreSQLMovieVectorsRepository, session=session
+        PostgreSQLMovieVectorsRepository, session_manager=db
     )
-    users_repo = providers.Singleton(PostgreSQLUsersRepository, session=session)
-    reviews_repo = providers.Singleton(PostgreSQLReviewsRepository, session=session)
+    users_repo = providers.Singleton(PostgreSQLUsersRepository, session_manager=db)
+    reviews_repo = providers.Singleton(PostgreSQLReviewsRepository, session_manager=db)
 
     movie_vectors_query_service = providers.Singleton(
-        PostgreSQLMovieVectorsQueryService, session=session
+        PostgreSQLMovieVectorsQueryService, session_manager=db
     )
     movies_query_service = providers.Singleton(
-        PostgreSQLMoviesQueryService, session=session
+        PostgreSQLMoviesQueryService, session_manager=db
+    )
+    reviews_query_service = providers.Singleton(
+        PostgreSQLReviewsQueryService, session_manager=db
     )
 
-    movies_data_service = providers.Singleton(MoviesDataService)
-    vector_representation_service = providers.Singleton(VectorRepresentationService)
+    movies_data_service = providers.ThreadSafeSingleton(MoviesDataService)
+    vector_representation_service = providers.ThreadSafeSingleton(
+        VectorRepresentationService
+    )
 
     movies_save_service = providers.Singleton(
         MoviesSaveService,
         movies_repo=movies_repo,
         movies_data_service=movies_data_service,
+        transactions=db,
     )
     movie_vectors_generation_service = providers.Singleton(
         MovieVectorsGenerationService,
         movies_query_service=movies_query_service,
         movie_vectors_repo=movie_vectors_repo,
         vector_representation_service=vector_representation_service,
+        transactions=db,
     )
     search_movie_by_description_service = providers.Singleton(
         SearchMovieByDescriptionService,
@@ -84,11 +98,8 @@ class Container(containers.DeclarativeContainer):
         movies_query_service=movies_query_service,
     )
     users_creation_service = providers.Singleton(
-        UsersCreationService, users_repo=users_repo
+        UsersCreationService, users_repo=users_repo, transactions=db
     )
     reviews_creation_service = providers.Singleton(
-        ReviewsCreationService, reviews_repo=reviews_repo
-    )
-    reviews_query_service = providers.Singleton(
-        PostgreSQLReviewsQueryService, session=session
+        ReviewsCreationService, reviews_repo=reviews_repo, transactions=db
     )
