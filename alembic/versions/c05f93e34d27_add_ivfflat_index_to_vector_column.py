@@ -5,9 +5,8 @@ Revises: 9c6bdcd74f4g
 Create Date: 2024-11-26 01:58:57.774009
 
 """
-from alembic import op
-import sqlalchemy as sa
 
+from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "c05f93e34d27"
@@ -20,9 +19,9 @@ def upgrade():
     # Создаем индекс ivfflat для колонки vector
     op.execute(
         """
-        CREATE INDEX movie_vector_idx 
-        ON movie_vector 
-        USING ivfflat (vector) 
+        CREATE INDEX movie_vector_idx
+        ON movie_vector
+        USING ivfflat (vector)
         WITH (lists = 100);
     """
     )

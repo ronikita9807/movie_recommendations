@@ -1,3 +1,5 @@
+from dependency_injector import containers, providers
+
 from apps.movies.core.service.data_service import MoviesDataService
 from apps.movies.core.service.movie_vectors_generation_service import (
     MovieVectorsGenerationService,
@@ -29,9 +31,6 @@ from apps.reviews.infra.queries.sql_reviews_query_service import (
     PostgreSQLReviewsQueryService,
 )
 from apps.shared.infra.persistence.database.base import get_session
-
-from dependency_injector import containers, providers
-
 from apps.users.core.service.users_creation_service import UsersCreationService
 from apps.users.infra.persistence.database.user.sql_users_repo import (
     PostgreSQLUsersRepository,

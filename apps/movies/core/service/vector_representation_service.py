@@ -1,8 +1,8 @@
 from pathlib import Path
+
 import numpy as np
 import spacy
 from gensim.models import KeyedVectors
-
 
 DATA_DIR = Path(__file__).resolve().parent
 

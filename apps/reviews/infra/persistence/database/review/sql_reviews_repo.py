@@ -1,5 +1,5 @@
 from pydantic import UUID4
-from sqlalchemy import select, delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from apps.reviews.core.domain.review import Review

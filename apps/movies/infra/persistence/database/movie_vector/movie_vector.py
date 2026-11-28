@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import Column, TEXT
+from sqlalchemy import TEXT, Column
 from sqlalchemy.orm import Mapped, mapped_column
 
 from apps.shared.infra.persistence.database.base import Base

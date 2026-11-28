@@ -3,7 +3,6 @@ from pathlib import Path
 
 from apps.movies.core.domain.movie import Movie
 
-
 DATA_DIR = Path(__file__).resolve().parent
 
 

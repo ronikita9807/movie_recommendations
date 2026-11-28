@@ -1,6 +1,6 @@
 from uuid import uuid4
 
-from pydantic import UUID4, conint, Field
+from pydantic import UUID4, Field, conint
 
 from apps.shared.core.domain.base import BaseDomainModel
 

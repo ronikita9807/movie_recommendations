@@ -1,5 +1,6 @@
-from sqlalchemy.orm import Session
 from functools import wraps
+
+from sqlalchemy.orm import Session
 
 
 def transactional(func):

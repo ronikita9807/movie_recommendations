@@ -1,7 +1,6 @@
-from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import select, delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from apps.movies.core.domain.movie_vector import MovieVector
@@ -21,7 +20,7 @@ class PostgreSQLMovieVectorsRepository(MovieVectorsRepository):
     def __init__(self, session: Session):
         self.session = session
 
-    def get_by_id(self, movie_id: UUID) -> Optional[MovieVector]:
+    def get_by_id(self, movie_id: UUID) -> MovieVector | None:
         stmt = select(MovieVectorRow).where(MovieVectorRow.movie_id == movie_id)
         movie_row = self.session.execute(stmt).scalar_one_or_none()
         return deserialize_movie_vector(movie_row) if movie_row else None

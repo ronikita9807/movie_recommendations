@@ -1,4 +1,4 @@
-from sqlalchemy import select, delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from apps.shared.infra.exceptions.base_exceptions import ObjectExistsException

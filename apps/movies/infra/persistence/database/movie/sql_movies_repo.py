@@ -1,7 +1,7 @@
-from typing import Optional, Iterable
+from collections.abc import Iterable
 from uuid import UUID
 
-from sqlalchemy import select, delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from apps.movies.core.domain.movie import Movie
@@ -15,7 +15,7 @@ class PostgreSQLMoviesRepository(MoviesRepository):
     def __init__(self, session: Session):
         self.session = session
 
-    def get_by_id(self, movie_id: UUID) -> Optional[Movie]:
+    def get_by_id(self, movie_id: UUID) -> Movie | None:
         stmt = select(MovieRow).where(MovieRow.movie_id == movie_id)
         with self.session.begin():
             movie_row = self.session.execute(stmt).scalar_one_or_none()

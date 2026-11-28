@@ -1,12 +1,8 @@
-from sqlalchemy.orm import Session
-
-from apps.users.core.ports.dto.user import UserDTO
-from apps.users.core.ports.queries.users_query_service import UsersQueryService
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from apps.users.core.ports.queries.users_query_service import UsersQueryService
 from apps.users.core.ports.dto.user import UserDTO
+from apps.users.core.ports.queries.users_query_service import UsersQueryService
 from apps.users.infra.persistence.database.user.user import UserRow
 
 

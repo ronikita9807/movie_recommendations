@@ -1,7 +1,3 @@
-import multiprocessing
-from functools import partial
-from uuid import UUID
-
 from apps.movies.core.domain.movie_vector import MovieVector
 from apps.movies.core.ports.queries.movies_query_service import MoviesQueryService
 from apps.movies.core.ports.requires.movie_vectors_repo import MovieVectorsRepository

@@ -1,6 +1,5 @@
 from pathlib import Path
 
-
 from apps.movies.core.ports.dto.movie import MovieDTO
 from apps.movies.core.ports.queries.movie_vectors_query_service import (
     MovieVectorsQueryService,

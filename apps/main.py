@@ -2,7 +2,7 @@
 
 from fastapi import FastAPI
 
-from apps.routers import movies, base, users, reviews
+from apps.routers import base, movies, reviews, users
 
 app = FastAPI()
 

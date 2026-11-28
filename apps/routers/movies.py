@@ -1,5 +1,5 @@
 from dependency_injector.wiring import Provide, inject
-from fastapi import Depends, APIRouter, Path, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Path, status
 from sqlalchemy.exc import IntegrityError
 
 from apps.dependencies import Container
@@ -11,7 +11,7 @@ from apps.movies.core.service.movies_save_service import MoviesSaveService
 from apps.movies.core.service.search_movie_by_description_service import (
     SearchMovieByDescriptionService,
 )
-from apps.routers.api.schemas import MessageResponse, ErrorResponse
+from apps.routers.api.schemas import ErrorResponse, MessageResponse
 
 router = APIRouter(tags=["movies"])
 

@@ -1,6 +1,5 @@
 from pathlib import Path
 
-
 from apps.movies.core.ports.requires.movies_repo import MoviesRepository
 from apps.movies.core.service.data_service import MoviesDataService
 

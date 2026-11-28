@@ -1,8 +1,8 @@
 from dependency_injector.wiring import Provide, inject
-from fastapi import Depends, APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from apps.dependencies import Container
-from apps.routers.api.schemas import MessageResponse, ErrorResponse
+from apps.routers.api.schemas import ErrorResponse, MessageResponse
 from apps.shared.infra.exceptions.base_exceptions import ObjectExistsException
 from apps.users.core.ports.comands.user import UserPublicCommand
 from apps.users.core.service.users_creation_service import UsersCreationService
