@@ -1,6 +1,6 @@
 import pytest
 
-from apps.shared.core.service.vector_representation_service import (
+from apps.movies.core.service.vector_representation_service import (
     VectorRepresentationService,
 )
 

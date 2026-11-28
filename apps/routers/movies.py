@@ -75,14 +75,19 @@ def update_movies(
         },
         409: {
             "model": ErrorResponse,
-            "description": "Конфликт уникальности (например, попытка повторной вставки)",
+            "description": (
+                "Конфликт уникальности (например, попытка повторной вставки)"
+            ),
             "content": {
                 "application/json": {
                     "examples": {
                         "duplicate_key": {
                             "summary": "Дубликат",
                             "value": {
-                                "detail": "Duplicate key error: duplicate key value violates unique constraint ..."
+                                "detail": (
+                                    "Duplicate key error: duplicate key value "
+                                    "violates unique constraint ..."
+                                )
                             },
                         }
                     }
@@ -104,7 +109,7 @@ def update_movies_vectors(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Duplicate key error: {e.orig}",
-        )
+        ) from e
 
 
 @router.delete(
@@ -230,7 +235,8 @@ def find_by_name(
     "/movies/by_desription/{description}",
     summary="Семантический поиск по описанию",
     description=(
-        "Ищет фильмы, близкие по смыслу к тексту `description` (например, с помощью векторного поиска). "
+        "Ищет фильмы, близкие по смыслу к тексту `description` "
+        "(например, с помощью векторного поиска). "
         "Возвращает массив похожих фильмов, отсортированных по релевантности."
     ),
     responses={
@@ -246,7 +252,9 @@ def find_by_name(
                                     "id": 597,
                                     "name": "Titanic",
                                     "year": 1997,
-                                    "description": "A love story aboard the ill-fated RMS Titanic.",
+                                    "description": (
+                                        "A love story aboard the ill-fated RMS Titanic."
+                                    ),
                                     "genres": ["Drama", "Romance"],
                                     "rating": 7.8,
                                 },
@@ -254,7 +262,9 @@ def find_by_name(
                                     "id": 152601,
                                     "name": "A Night to Remember",
                                     "year": 1958,
-                                    "description": "Dramatization of the sinking of the Titanic.",
+                                    "description": (
+                                        "Dramatization of the sinking of the Titanic."
+                                    ),
                                     "genres": ["Drama", "History"],
                                     "rating": 7.4,
                                 },

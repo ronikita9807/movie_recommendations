@@ -84,7 +84,7 @@ def create_user(
     try:
         users_creation_service.create_user(command)
     except ObjectExistsException as error:
-        raise HTTPException(status_code=400, detail=str(error))
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
     return {"message": "User created successfully"}
 
@@ -92,7 +92,9 @@ def create_user(
 @router.delete(
     "/users",
     summary="Удалить всех пользователей",
-    description="Полностью очищает список пользователей. **Осторожно: операция необратима.**",
+    description=(
+        "Полностью очищает список пользователей. " "**Осторожно: операция необратима.**"
+    ),
     response_model=MessageResponse,
     responses={
         200: {

@@ -1,6 +1,7 @@
+from typing import Annotated
 from uuid import uuid4
 
-from pydantic import UUID4, Field, conint
+from pydantic import UUID4, Field
 
 from apps.shared.core.domain.base import BaseDomainModel
 
@@ -10,4 +11,4 @@ class Review(BaseDomainModel):
     user_id: UUID4
     movie_id: UUID4
     text: str
-    score: conint(ge=1, le=10)
+    score: Annotated[int, Field(ge=1, le=10)]

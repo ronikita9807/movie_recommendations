@@ -1,27 +1,31 @@
-from sqlalchemy import ForeignKey, Integer, String
-from sqlalchemy.dialects.postgresql import UUID
+from typing import TYPE_CHECKING
+from uuid import UUID
+
+from sqlalchemy import ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from apps.shared.infra.persistence.database.base import Base
+
+if TYPE_CHECKING:
+    # MovieRow and UserRow import ReviewRow at runtime; import back only for typing
+    from apps.movies.infra.persistence.database.movie.movie import MovieRow
+    from apps.users.infra.persistence.database.user.user import UserRow
 
 
 class ReviewRow(Base):
     __tablename__ = "reviews"
 
-    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, index=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True, index=True)
     user_id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True),
         ForeignKey("users.user_id", ondelete="CASCADE"),
-        nullable=False,
     )
     movie_id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True),
         ForeignKey("movie.movie_id", ondelete="CASCADE"),
-        nullable=False,
     )
-    text: Mapped[str] = mapped_column(String, nullable=True)
-    score: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Nullable in the DB schema, while the domain model requires text.
+    # TODO: decide whether text is optional and align schema and domain.
+    text: Mapped[str] = mapped_column(nullable=True)
+    score: Mapped[int]
 
-    # relations
-    user: Mapped["UserRow"] = relationship("UserRow", back_populates="reviews")
-    movie: Mapped["MovieRow"] = relationship("MovieRow", back_populates="reviews")
+    user: Mapped["UserRow"] = relationship(back_populates="reviews")
+    movie: Mapped["MovieRow"] = relationship(back_populates="reviews")

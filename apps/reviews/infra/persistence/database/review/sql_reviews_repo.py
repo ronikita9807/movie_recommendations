@@ -18,17 +18,17 @@ class PostgreSQLReviewsRepository(ReviewsRepository):
         with self.session.begin():
             self.session.add(review_row)
 
-    def update(self, review_cmd: ReviewPublicCommand) -> None:
+    def update(self, command: ReviewPublicCommand) -> None:
         with self.session.begin():
             stmt = select(ReviewRow).where(
-                ReviewRow.movie_id == review_cmd.movie_id,
-                ReviewRow.user_id == review_cmd.user_id,
+                ReviewRow.movie_id == command.movie_id,
+                ReviewRow.user_id == command.user_id,
             )
             existing = self.session.execute(stmt).scalar_one_or_none()
             if not existing:
                 return
-            existing.text = review_cmd.text
-            existing.score = review_cmd.score
+            existing.text = command.text
+            existing.score = command.score
             self.session.merge(existing)
 
     def delete_by_id(self, movie_id: UUID4, user_id: UUID4) -> None:

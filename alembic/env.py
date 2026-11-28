@@ -1,18 +1,14 @@
 from logging.config import fileConfig
 
+from alembic import context
 from sqlalchemy import MetaData, engine_from_config, pool
 
-from alembic import context
 from apps.mappers import init_all_mappers
+from apps.shared.infra.persistence.database.base import Base
 
-# Импорт моделей из вашего приложения
-from apps.shared.infra.persistence.database.base import (
-    Base,
-)  # Импортируйте Base из вашего модуля с моделями
-
-# Настройки для Alembic
 config = context.config
-fileConfig(config.config_file_name)
+if config.config_file_name is not None:
+    fileConfig(config.config_file_name)
 
 
 def get_decl_meta() -> MetaData:
@@ -20,11 +16,10 @@ def get_decl_meta() -> MetaData:
     return Base.metadata
 
 
-# Убедитесь, что target_metadata определено правильно
 target_metadata = get_decl_meta()
 
 
-def run_migrations_offline():
+def run_migrations_offline() -> None:
     url = config.get_main_option("sqlalchemy.url")
     context.configure(url=url, target_metadata=target_metadata, literal_binds=True)
 
@@ -32,9 +27,9 @@ def run_migrations_offline():
         context.run_migrations()
 
 
-def run_migrations_online():
+def run_migrations_online() -> None:
     connectable = engine_from_config(
-        config.get_section(config.config_ini_section),
+        config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )

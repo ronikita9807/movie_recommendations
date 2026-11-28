@@ -91,7 +91,7 @@ def create_review(
     try:
         reviews_creation_service.create_review(command)
     except ObjectExistsException as error:
-        raise HTTPException(status_code=400, detail=str(error))
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
     return {"message": "Review created successfully"}
 
@@ -153,7 +153,7 @@ def update_review(
     try:
         reviews_creation_service.update_review(command)
     except Exception as error:
-        raise HTTPException(status_code=500, detail=str(error))
+        raise HTTPException(status_code=500, detail=str(error)) from error
 
     return {"message": "Review updated successfully"}
 
@@ -192,7 +192,7 @@ def delete_review(
     try:
         reviews_creation_service.delete_review(command)
     except Exception as error:
-        raise HTTPException(status_code=500, detail=str(error))
+        raise HTTPException(status_code=500, detail=str(error)) from error
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -248,7 +248,10 @@ def get_reviews(
 @router.delete(
     "/reviews",
     summary="Удалить все отзывы",
-    description="Полностью очищает коллекцию отзывов. **Осторожно: разрушительная операция.**",
+    description=(
+        "Полностью очищает коллекцию отзывов. "
+        "**Осторожно: разрушительная операция.**"
+    ),
     response_model=MessageResponse,
     responses={
         200: {
