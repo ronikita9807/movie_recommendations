@@ -163,8 +163,11 @@ uv run uvicorn apps.main:app --reload
 | GET | `/movies/by_name/{name}` | Поиск по подстроке в названии |
 | GET | `/movies/by_description/{description}` | Семантический поиск по описанию, 10 фильмов по релевантности (старый путь `/movies/by_desription/…` — deprecated) |
 | POST | `/user` | Создать пользователя (`userName` уникален), возвращает `userId` |
+| GET | `/users/{userId}` | Пользователь по id |
+| GET | `/users?name=` | Поиск пользователей по подстроке `userName` |
 | DELETE | `/users` | Удалить всех пользователей |
 | POST | `/review` | Создать отзыв (один на пару пользователь/фильм, `score` 1–10) |
+| GET | `/review?userId=&movieId=` | Отзыв пользователя к фильму |
 | PATCH | `/review` | Обновить отзыв |
 | DELETE | `/review` | Удалить отзыв пользователя к фильму |
 | GET | `/reviews/by_user_name/{name}` | Отзывы пользователя |

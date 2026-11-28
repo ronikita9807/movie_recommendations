@@ -5,12 +5,13 @@ from pydantic import BaseModel
 
 from apps.main import app
 from apps.movies.core.ports.dto.movie import MovieDTO
-from apps.reviews.core.ports.comands.review import ReviewPublicCommand
-from apps.reviews.core.ports.comands.review_delete_command import (
+from apps.reviews.core.ports.commands.review import ReviewPublicCommand
+from apps.reviews.core.ports.commands.review_delete_command import (
     ReviewDeletePublicCommand,
 )
 from apps.reviews.core.ports.dto.review import ReviewDTO
-from apps.users.core.ports.comands.user import UserPublicCommand
+from apps.users.core.ports.commands.user import UserPublicCommand
+from apps.users.core.ports.dto.user import UserDTO
 
 MODELS_WITH_EXAMPLES: list[type[BaseModel]] = [
     UserPublicCommand,
@@ -18,6 +19,7 @@ MODELS_WITH_EXAMPLES: list[type[BaseModel]] = [
     ReviewDeletePublicCommand,
     MovieDTO,
     ReviewDTO,
+    UserDTO,
 ]
 
 

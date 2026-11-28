@@ -2,7 +2,7 @@ from uuid import UUID
 
 from apps.shared.core.ports.transactions import TransactionManager
 from apps.users.core.domain.user import User
-from apps.users.core.ports.comands.user import UserPublicCommand
+from apps.users.core.ports.commands.user import UserPublicCommand
 from apps.users.core.ports.requires.users_repo import UsersRepository
 
 

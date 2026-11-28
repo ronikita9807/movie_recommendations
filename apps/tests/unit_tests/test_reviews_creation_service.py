@@ -2,8 +2,8 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from apps.reviews.core.ports.comands.review import ReviewPublicCommand
-from apps.reviews.core.ports.comands.review_delete_command import (
+from apps.reviews.core.ports.commands.review import ReviewPublicCommand
+from apps.reviews.core.ports.commands.review_delete_command import (
     ReviewDeletePublicCommand,
 )
 from apps.reviews.core.service.reviews_creation_service import ReviewsCreationService

@@ -36,6 +36,9 @@ from apps.users.core.service.users_creation_service import UsersCreationService
 from apps.users.infra.persistence.database.user.sql_users_repo import (
     PostgreSQLUsersRepository,
 )
+from apps.users.infra.queries.sql_users_query_service import (
+    PostgreSQLUsersQueryService,
+)
 
 
 class Container(containers.DeclarativeContainer):
@@ -71,6 +74,9 @@ class Container(containers.DeclarativeContainer):
     )
     movies_query_service = providers.Singleton(
         PostgreSQLMoviesQueryService, session_manager=db
+    )
+    users_query_service = providers.Singleton(
+        PostgreSQLUsersQueryService, session_manager=db
     )
     reviews_query_service = providers.Singleton(
         PostgreSQLReviewsQueryService, session_manager=db

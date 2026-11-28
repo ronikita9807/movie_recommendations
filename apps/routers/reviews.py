@@ -1,14 +1,19 @@
+from typing import Annotated
+from uuid import UUID
+
 from dependency_injector.wiring import Provide, inject
-from fastapi import APIRouter, Depends, Path, Response, status
+from fastapi import APIRouter, Depends, Path, Query, Response, status
 
 from apps.dependencies import Container
-from apps.reviews.core.ports.comands.review import ReviewPublicCommand
-from apps.reviews.core.ports.comands.review_delete_command import (
+from apps.reviews.core.ports.commands.review import ReviewPublicCommand
+from apps.reviews.core.ports.commands.review_delete_command import (
     ReviewDeletePublicCommand,
 )
+from apps.reviews.core.ports.dto.review import ReviewDTO
 from apps.reviews.core.ports.queries.reviews_query_service import ReviewsQueryService
 from apps.reviews.core.service.reviews_creation_service import ReviewsCreationService
 from apps.routers.api.schemas import ErrorResponse, MessageResponse, ReviewsResponse
+from apps.shared.core.exceptions import NotFoundError
 
 router = APIRouter(tags=["reviews"])
 
@@ -80,6 +85,26 @@ def delete_review(
 ) -> Response:
     reviews_creation_service.delete_review(command)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/review",
+    summary="Получить отзыв пользователя к фильму",
+    response_model=ReviewDTO,
+    responses={404: _NOT_FOUND},
+)
+@inject
+def get_review(
+    user_id: Annotated[UUID, Query(alias="userId")],
+    movie_id: Annotated[UUID, Query(alias="movieId")],
+    reviews_query_service: ReviewsQueryService = Depends(
+        Provide[Container.reviews_query_service]
+    ),
+) -> ReviewDTO:
+    review = reviews_query_service.get(user_id, movie_id)
+    if review is None:
+        raise NotFoundError("Review not found")
+    return review
 
 
 @router.get(

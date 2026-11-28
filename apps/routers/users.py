@@ -1,5 +1,8 @@
+from typing import Annotated
+from uuid import UUID
+
 from dependency_injector.wiring import Provide, inject
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Path, Query
 
 from apps.dependencies import Container
 from apps.routers.api.schemas import (
@@ -7,7 +10,10 @@ from apps.routers.api.schemas import (
     MessageResponse,
     UserCreatedResponse,
 )
-from apps.users.core.ports.comands.user import UserPublicCommand
+from apps.shared.core.exceptions import NotFoundError
+from apps.users.core.ports.commands.user import UserPublicCommand
+from apps.users.core.ports.dto.user import UserDTO
+from apps.users.core.ports.queries.users_query_service import UsersQueryService
 from apps.users.core.service.users_creation_service import UsersCreationService
 
 router = APIRouter(tags=["users"])
@@ -56,3 +62,41 @@ def delete_users(
 ) -> MessageResponse:
     users_creation_service.delete_users()
     return MessageResponse(message="Users deleted successfully")
+
+
+@router.get(
+    "/users/{user_id}",
+    summary="Получить пользователя по id",
+    response_model=UserDTO,
+    responses={404: {"model": ErrorResponse, "description": "Пользователь не найден"}},
+)
+@inject
+def get_user(
+    user_id: Annotated[UUID, Path(description="`userId` пользователя")],
+    users_query_service: UsersQueryService = Depends(
+        Provide[Container.users_query_service]
+    ),
+) -> UserDTO:
+    user = users_query_service.get_by_id(user_id)
+    if user is None:
+        raise NotFoundError("User not found")
+    return user
+
+
+@router.get(
+    "/users",
+    summary="Найти пользователей по имени",
+    description="Ищет пользователей по подстроке в `userName` без учёта регистра.",
+    response_model=list[UserDTO],
+)
+@inject
+def find_users(
+    name: Annotated[
+        str,
+        Query(min_length=1, max_length=100, description="Часть `userName`"),
+    ],
+    users_query_service: UsersQueryService = Depends(
+        Provide[Container.users_query_service]
+    ),
+) -> list[UserDTO]:
+    return users_query_service.find_by_name(name)

@@ -1,6 +1,6 @@
 """In-memory fakes implementing the ports, for service tests without a DB."""
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from uuid import UUID
 
@@ -62,12 +62,6 @@ class InMemoryMoviesRepository:
         self._transactions = transactions
         self.movies: dict[UUID, Movie] = {}
 
-    def get_by_id(self, movie_id: UUID) -> Movie | None:
-        return self.movies.get(movie_id)
-
-    def get_all_movies(self, batch_size: int) -> Iterable[Movie]:
-        return list(self.movies.values())
-
     def has_any(self) -> bool:
         return bool(self.movies)
 
@@ -83,17 +77,6 @@ class InMemoryMovieVectorsRepository:
     def __init__(self, transactions: FakeTransactionManager) -> None:
         self._transactions = transactions
         self.saved_batches: list[list[MovieVector]] = []
-
-    def get_by_id(self, movie_id: UUID) -> MovieVector | None:
-        return next(
-            (
-                v
-                for batch in self.saved_batches
-                for v in batch
-                if v.movie_id == movie_id
-            ),
-            None,
-        )
 
     def save(self, movie_vectors: list[MovieVector]) -> None:
         assert self._transactions.active, "save() must run inside a transaction"
