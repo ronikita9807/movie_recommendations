@@ -8,7 +8,7 @@ FastAPI-сервис для поиска фильмов по названию и
 
 - Python 3.13
 - FastAPI + Uvicorn
-- PostgreSQL 15 + расширение [pgvector](https://github.com/pgvector/pgvector) ≥ 0.5 (cosine distance, индекс HNSW)
+- PostgreSQL 17 + расширение [pgvector](https://github.com/pgvector/pgvector) ≥ 0.5 (cosine distance, индекс HNSW)
 - SQLAlchemy 2 + Alembic
 - dependency-injector (DI-контейнер)
 - Pydantic 2
@@ -102,7 +102,7 @@ cp .env.example .env
 
 ## База данных
 
-Поднять только PostgreSQL (образ `pgvector/pgvector:pg15`) для локальной разработки:
+Поднять только PostgreSQL (образ `pgvector/pgvector:pg17`) для локальной разработки:
 
 ```bash
 docker compose up -d db
@@ -110,9 +110,23 @@ docker compose up -d db
 
 Порт на хосте — `POSTGRES_PORT` (по умолчанию 5432).
 
-> Раньше в compose был образ `postgres:15` без pgvector. Новый образ основан на
-> том же PostgreSQL 15, поэтому существующий том `postgres_data` подходит без
-> миграции данных.
+### Переход с PostgreSQL 15 на 17 (существующая локальная база)
+
+Каталоги данных разных major-версий PostgreSQL несовместимы, поэтому PG17 хранит
+данные в новом томе `postgres_data_pg17`, а старый том `postgres_data` (PG15) не
+используется. Перенести данные:
+
+```bash
+docker compose down                       # без -v: тома не удалять
+scripts/upgrade_postgres_15_to_17.sh
+docker compose up -d
+```
+
+Скрипт поднимает временный PG15 на старом томе, делает `pg_dump`, восстанавливает
+дамп в PG17 и сверяет количество строк во всех таблицах. Старый том не изменяется
+и остаётся резервной копией — удалите его вручную, когда убедитесь, что всё на
+месте: `docker volume rm <project>_postgres_data`. Повторно скрипт не запишет данные
+поверх непустой базы PG17.
 
 ### Миграции
 
@@ -215,7 +229,7 @@ GitHub Actions (`.github/workflows/ci.yml`) на push в `main` и на pull req
 docker compose up --build
 ```
 
-- `db` — PostgreSQL 15 + pgvector, данные в томе `postgres_data`;
+- `db` — PostgreSQL 17 + pgvector, данные в томе `postgres_data_pg17`;
 - `migrate` — одноразовый `alembic upgrade head`, стартует после готовности БД;
 - `api` — `uvicorn` на порту `API_PORT` (по умолчанию 8000), стартует после
   успешных миграций; папка с данными монтируется с хоста в `/data` (read-only).

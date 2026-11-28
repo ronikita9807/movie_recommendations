@@ -14,9 +14,10 @@ x-app: &app
 
 services:
   db:
-    # Same PostgreSQL major (15) as before, plus the pgvector extension the
-    # migrations require; the existing data volume stays compatible.
-    image: pgvector/pgvector:pg15
+    # PostgreSQL 17 + pgvector. Data directories are not compatible across major
+    # versions, so PG17 uses its own volume; to move data from the old PG15
+    # volume (postgres_data) run scripts/upgrade_postgres_15_to_17.sh.
+    image: pgvector/pgvector:pg17
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: password
@@ -24,7 +25,7 @@ services:
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data_pg17:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d pet_project_db"]
       interval: 2s
@@ -49,4 +50,4 @@ services:
         condition: service_completed_successfully
 
 volumes:
-  postgres_data:
+  postgres_data_pg17:

@@ -41,6 +41,6 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen
       - name: Pull Postgres + pgvector image
-        run: docker pull pgvector/pgvector:pg15
+        run: docker pull pgvector/pgvector:pg17
       - name: Run tests
         run: uv run --frozen pytest

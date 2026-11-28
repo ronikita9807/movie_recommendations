@@ -16,7 +16,7 @@ from apps.shared.settings import Settings
 from apps.tests.fakes import FakeMoviesSource, KeywordVectorizer
 
 ROOT = Path(__file__).resolve().parents[3]
-PGVECTOR_IMAGE = "pgvector/pgvector:pg15"  # same as docker-compose.yml
+PGVECTOR_IMAGE = "pgvector/pgvector:pg17"  # same as docker-compose.yml
 
 KEYWORDS = ["ship", "space", "love"]
 MOVIES: list[dict[str, str | int]] = [
