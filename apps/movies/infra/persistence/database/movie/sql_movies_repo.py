@@ -1,7 +1,7 @@
 from collections.abc import Iterable
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, exists, select
 
 from apps.movies.core.domain.movie import Movie
 from apps.movies.core.ports.requires.movies_repo import MoviesRepository
@@ -26,6 +26,9 @@ class PostgreSQLMoviesRepository(MoviesRepository):
         stmt = select(MovieRow).execution_options(yield_per=batch_size)
         for movie_row in self._db.session.execute(stmt).scalars():
             yield deserialize_movie(movie_row)
+
+    def has_any(self) -> bool:
+        return bool(self._db.session.scalar(select(exists().select_from(MovieRow))))
 
     def save(self, movies: list[Movie]) -> None:
         self._db.session.add_all([serialize_movie(movie) for movie in movies])

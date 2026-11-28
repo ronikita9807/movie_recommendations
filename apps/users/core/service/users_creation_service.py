@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from apps.shared.core.ports.transactions import TransactionManager
 from apps.users.core.domain.user import User
 from apps.users.core.ports.comands.user import UserPublicCommand
@@ -13,7 +15,7 @@ class UsersCreationService:
         self._users_repo = users_repo
         self._transactions = transactions
 
-    def create_user(self, command: UserPublicCommand) -> None:
+    def create_user(self, command: UserPublicCommand) -> UUID:
         user = User(
             name=command.name,
             surname=command.surname,
@@ -22,6 +24,7 @@ class UsersCreationService:
         )
         with self._transactions.transaction():
             self._users_repo.save(user)
+        return user.user_id
 
     def delete_users(self) -> None:
         with self._transactions.transaction():

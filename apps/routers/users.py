@@ -1,9 +1,12 @@
 from dependency_injector.wiring import Provide, inject
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 
 from apps.dependencies import Container
-from apps.routers.api.schemas import ErrorResponse, MessageResponse
-from apps.shared.infra.exceptions.base_exceptions import ObjectExistsException
+from apps.routers.api.schemas import (
+    ErrorResponse,
+    MessageResponse,
+    UserCreatedResponse,
+)
 from apps.users.core.ports.comands.user import UserPublicCommand
 from apps.users.core.service.users_creation_service import UsersCreationService
 
@@ -14,64 +17,15 @@ router = APIRouter(tags=["users"])
     "/user",
     summary="Создать пользователя",
     description=(
-        "Создаёт нового пользователя в системе. "
-        "Данные для создания передаются в теле запроса по схеме `UserPublicCommand`."
+        "Создаёт нового пользователя. `userName` уникален. "
+        "В ответе возвращается `userId` — он нужен для создания отзывов."
     ),
-    response_model=MessageResponse,
+    response_model=UserCreatedResponse,
     responses={
-        200: {
-            "description": "Пользователь успешно создан",
-            "content": {
-                "application/json": {
-                    "examples": {
-                        "ok": {
-                            "summary": "Успешное создание",
-                            "value": {"message": "User created successfully"},
-                        }
-                    }
-                }
-            },
-        },
         400: {
             "model": ErrorResponse,
-            "description": "Пользователь уже существует",
-            "content": {
-                "application/json": {
-                    "examples": {
-                        "exists": {
-                            "value": {"detail": "User with this email already exists"}
-                        }
-                    }
-                }
-            },
+            "description": "Пользователь с таким `userName` уже существует",
         },
-    },
-    openapi_extra={
-        "requestBody": {
-            "content": {
-                "application/json": {
-                    "examples": {
-                        "minimal": {
-                            "summary": "Минимальный набор данных",
-                            "value": {
-                                "username": "harry",
-                                "email": "harry@example.com",
-                            },
-                        },
-                        "full": {
-                            "summary": "Полный пример",
-                            "value": {
-                                "username": "hermione",
-                                "email": "hermione@example.com",
-                                "first_name": "Hermione",
-                                "last_name": "Granger",
-                                "password": "securepass",
-                            },
-                        },
-                    }
-                }
-            }
-        }
     },
 )
 @inject
@@ -80,40 +34,25 @@ def create_user(
     users_creation_service: UsersCreationService = Depends(
         Provide[Container.users_creation_service]
     ),
-):
-    try:
-        users_creation_service.create_user(command)
-    except ObjectExistsException as error:
-        raise HTTPException(status_code=400, detail=str(error)) from error
-
-    return {"message": "User created successfully"}
+) -> UserCreatedResponse:
+    user_id = users_creation_service.create_user(command)
+    return UserCreatedResponse(message="User created successfully", user_id=user_id)
 
 
 @router.delete(
     "/users",
     summary="Удалить всех пользователей",
     description=(
-        "Полностью очищает список пользователей. " "**Осторожно: операция необратима.**"
+        "Полностью очищает список пользователей вместе с их отзывами. "
+        "**Осторожно: операция необратима.**"
     ),
     response_model=MessageResponse,
-    responses={
-        200: {
-            "description": "Все пользователи удалены",
-            "content": {
-                "application/json": {
-                    "examples": {
-                        "ok": {"value": {"message": "Movies deleted successfully"}}
-                    }
-                }
-            },
-        },
-    },
 )
 @inject
-def delete_user(
+def delete_users(
     users_creation_service: UsersCreationService = Depends(
         Provide[Container.users_creation_service]
     ),
-):
+) -> MessageResponse:
     users_creation_service.delete_users()
-    return {"message": "Movies deleted successfully"}
+    return MessageResponse(message="Users deleted successfully")

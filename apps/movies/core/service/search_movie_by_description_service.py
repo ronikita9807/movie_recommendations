@@ -1,5 +1,3 @@
-from pathlib import Path
-
 from apps.movies.core.ports.dto.movie import MovieDTO
 from apps.movies.core.ports.queries.movie_vectors_query_service import (
     MovieVectorsQueryService,
@@ -8,8 +6,6 @@ from apps.movies.core.ports.queries.movies_query_service import MoviesQueryServi
 from apps.movies.core.service.vector_representation_service import (
     VectorRepresentationService,
 )
-
-DATA_DIR = Path(__file__).resolve().parent
 
 
 class SearchMovieByDescriptionService:

@@ -1,8 +1,13 @@
-# app/main.py
-
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
+from fastapi.responses import JSONResponse
 
 from apps.routers import base, movies, reviews, users
+from apps.shared.core.exceptions import (
+    AppError,
+    ConflictError,
+    NotFoundError,
+    ObjectExistsException,
+)
 
 app = FastAPI()
 
@@ -10,3 +15,20 @@ app.include_router(base.router)
 app.include_router(movies.router, tags=["movies"])
 app.include_router(users.router, tags=["users"])
 app.include_router(reviews.router, tags=["reviews"])
+
+# Single place where domain errors become HTTP responses; services never raise
+# HTTPException. 400 for "already exists" is kept for API compatibility.
+_STATUS_BY_ERROR: dict[type[AppError], int] = {
+    NotFoundError: status.HTTP_404_NOT_FOUND,
+    ObjectExistsException: status.HTTP_400_BAD_REQUEST,
+    ConflictError: status.HTTP_409_CONFLICT,
+}
+
+
+@app.exception_handler(AppError)
+def handle_app_error(request: Request, error: AppError) -> JSONResponse:
+    status_code = next(
+        (code for cls, code in _STATUS_BY_ERROR.items() if isinstance(error, cls)),
+        status.HTTP_400_BAD_REQUEST,
+    )
+    return JSONResponse(status_code=status_code, content={"detail": str(error)})

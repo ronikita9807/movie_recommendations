@@ -1,7 +1,7 @@
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import ForeignKey
+from sqlalchemy import ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from apps.shared.infra.persistence.database.base import Base
@@ -14,6 +14,9 @@ if TYPE_CHECKING:
 
 class ReviewRow(Base):
     __tablename__ = "reviews"
+    __table_args__ = (
+        UniqueConstraint("user_id", "movie_id", name="uq_reviews_user_id_movie_id"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, index=True)
     user_id: Mapped[UUID] = mapped_column(

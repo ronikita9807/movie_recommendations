@@ -5,6 +5,9 @@ from sqlalchemy import select
 from apps.movies.core.ports.dto.movie import MovieDTO, MovieShortDTO
 from apps.movies.core.ports.queries.movies_query_service import MoviesQueryService
 from apps.movies.infra.persistence.database.movie.movie import MovieRow
+from apps.movies.infra.persistence.database.movie_vector.movie_vector import (
+    MovieVectorRow,
+)
 from apps.shared.infra.persistence.database.session import DatabaseSessionManager
 
 
@@ -13,13 +16,19 @@ class PostgreSQLMoviesQueryService(MoviesQueryService):
         self._db = session_manager
 
     def get_movies_by_ids(self, movie_ids: list[UUID]) -> list[MovieDTO]:
+        """Return movies in the order of `movie_ids` (e.g. by relevance)."""
         stmt = select(MovieRow).where(MovieRow.movie_id.in_(movie_ids))
         with self._db.transaction():
             rows = self._db.session.execute(stmt).scalars().all()
-            return [self._deserialize_movie(row) for row in rows]
+            by_id = {row.movie_id: self._deserialize_movie(row) for row in rows}
+        return [by_id[movie_id] for movie_id in movie_ids if movie_id in by_id]
 
-    def get_all_movies(self) -> list[MovieShortDTO]:
-        stmt = select(MovieRow.movie_id, MovieRow.title, MovieRow.plot)
+    def get_movies_without_vectors(self) -> list[MovieShortDTO]:
+        stmt = (
+            select(MovieRow.movie_id, MovieRow.title, MovieRow.plot)
+            .outerjoin(MovieVectorRow, MovieVectorRow.movie_id == MovieRow.movie_id)
+            .where(MovieVectorRow.movie_id.is_(None))
+        )
         with self._db.transaction():
             rows = self._db.session.execute(stmt).all()
             return [
@@ -37,6 +46,7 @@ class PostgreSQLMoviesQueryService(MoviesQueryService):
     @staticmethod
     def _deserialize_movie(movie_row: MovieRow) -> MovieDTO:
         return MovieDTO(
+            movie_id=movie_row.movie_id,
             release_year=movie_row.release_year,
             title=movie_row.title,
             origin=movie_row.origin,

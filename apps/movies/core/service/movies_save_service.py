@@ -1,5 +1,6 @@
 from apps.movies.core.ports.requires.movies_repo import MoviesRepository
 from apps.movies.core.service.data_service import MoviesDataService
+from apps.shared.core.exceptions import ConflictError
 from apps.shared.core.ports.transactions import TransactionManager
 
 
@@ -15,9 +16,15 @@ class MoviesSaveService:
         self._transactions = transactions
 
     def update_movies(self) -> None:
-        movies = self._movies_data_service.get_movies_data()
+        # Movies have no natural unique key in the dataset (wiki links and even
+        # title+year+origin repeat), so a reload cannot be deduplicated: refuse it.
         with self._transactions.transaction():
-            self._movies_repo.save(movies)
+            if self._movies_repo.has_any():
+                raise ConflictError(
+                    "Movies catalog is already loaded; "
+                    "delete it with DELETE /movies before loading again"
+                )
+            self._movies_repo.save(self._movies_data_service.get_movies_data())
 
     def delete_movies(self) -> None:
         with self._transactions.transaction():

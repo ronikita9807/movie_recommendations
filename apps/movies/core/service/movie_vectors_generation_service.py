@@ -25,10 +25,12 @@ class MovieVectorsGenerationService:
         self._transactions = transactions
 
     def create_vectorized_representation(self) -> None:
+        # Only movies without a vector are processed, so a repeated run is a
+        # no-op and an interrupted one (the full run takes ~30 min) resumes.
         # Vectorization is CPU-bound and slow: compute each batch outside of any
         # transaction and write it in its own short one, so no DB connection is
         # held while the model is running.
-        movies = self._movies_query_service.get_all_movies()
+        movies = self._movies_query_service.get_movies_without_vectors()
         for movies_batch in batched(movies, BATCH_SIZE):
             vectors = [
                 MovieVector(

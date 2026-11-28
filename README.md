@@ -115,6 +115,8 @@ uv run uvicorn apps.main:app --reload
 
 - Swagger: http://localhost:8000/docs (кастомный — http://localhost:8000/ui)
 - Первичное наполнение: `POST /update-movies`, затем `POST /update-movies-vectors`.
+- JSON — camelCase (`userId`, `movieId`, `releaseYear`…). Ошибки: `{"detail": "..."}`,
+  404 — не найдено, 400 — уже существует, 409 — конфликт состояния, 422 — невалидный ввод.
 
 > Загрузка Word2Vec-модели занимает заметное время и ~3.5 GB памяти — она
 > происходит при первом обращении к сервису векторизации.
@@ -123,15 +125,15 @@ uv run uvicorn apps.main:app --reload
 
 | Метод | Путь | Описание |
 |-------|------|----------|
-| POST | `/update-movies` | Загрузить фильмы из CSV в БД |
-| POST | `/update-movies-vectors` | Сгенерировать эмбеддинги фильмов |
-| DELETE | `/movies` | Удалить все фильмы |
+| POST | `/update-movies` | Загрузить фильмы из CSV в БД (один раз; если каталог уже загружен — 409) |
+| POST | `/update-movies-vectors` | Сгенерировать эмбеддинги для фильмов без них (повторный запуск безопасен, ~30 мин на весь каталог) |
+| DELETE | `/movies` | Удалить все фильмы (каскадно удаляет отзывы) |
 | DELETE | `/movies-vectors` | Удалить все эмбеддинги |
 | GET | `/movies/by_name/{name}` | Поиск по подстроке в названии |
-| GET | `/movies/by_desription/{description}` | Семантический поиск по описанию |
-| POST | `/user` | Создать пользователя |
+| GET | `/movies/by_description/{description}` | Семантический поиск по описанию, 10 фильмов по релевантности (старый путь `/movies/by_desription/…` — deprecated) |
+| POST | `/user` | Создать пользователя (`userName` уникален), возвращает `userId` |
 | DELETE | `/users` | Удалить всех пользователей |
-| POST | `/review` | Создать отзыв |
+| POST | `/review` | Создать отзыв (один на пару пользователь/фильм, `score` 1–10) |
 | PATCH | `/review` | Обновить отзыв |
 | DELETE | `/review` | Удалить отзыв пользователя к фильму |
 | GET | `/reviews/by_user_name/{name}` | Отзывы пользователя |
