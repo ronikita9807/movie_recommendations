@@ -180,8 +180,29 @@ mypy и pyright запускаются через `uv run`, активирова
 ## Тесты
 
 ```bash
-uv run pytest apps/tests
+uv run pytest                       # все тесты (~5 с)
+uv run pytest -m "not integration"  # только unit, без Docker (~1.5 с)
 ```
+
+- **Unit** (`apps/tests/unit_tests`) — без БД и без модели на 3.4 GB: сервисы на
+  in-memory фейках портов (`apps/tests/fakes.py`), `VectorRepresentationService` —
+  на крошечной сгенерированной word2vec-модели и настоящем spaCy,
+  `DatabaseSessionManager` — на SQLite, контракт OpenAPI (summary у каждой операции,
+  примеры проходят валидацию своих моделей).
+- **Integration** (`apps/tests/integration_tests`, маркер `integration`) — настоящий
+  PostgreSQL + pgvector в Docker через [testcontainers](https://testcontainers.com/):
+  миграции (upgrade → downgrade → upgrade, модели совпадают со схемой) и API через
+  `TestClient` с подменой word2vec и датасета фейками. Нужен запущенный Docker;
+  без него эти тесты пропускаются (skip), а не падают.
+
+`.env` для тестов не нужен: БД поднимается в контейнере.
+
+## CI
+
+GitHub Actions (`.github/workflows/ci.yml`) на push в `main` и на pull request:
+
+- **lint** — `pre-commit run --all-files` (ruff, ruff format, mypy, pyright, `uv.lock`);
+- **test** — `pytest` целиком, включая интеграционные тесты в Docker.
 
 ## Docker
 

@@ -8,7 +8,7 @@ dependencies = [
     "alembic>=1.12.0",
     "dependency-injector>=4.43.0",
     "en-core-web-sm",
-    "fastapi>=0.100.0",
+    "fastapi>=0.115",
     "gensim>=4.3.3",
     "numpy>=1.26.4",
     "pgvector>=0.5.1",
@@ -22,11 +22,13 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "httpx>=0.27",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pyright>=1.1.414",
     "pytest>=8.3.3",
-    "ruff==0.6.4",  # keep in sync with rev in .pre-commit-config.yaml
+    "ruff==0.6.4", # keep in sync with rev in .pre-commit-config.yaml
+    "testcontainers[postgres]>=4.8",
 ]
 
 [tool.uv]
@@ -87,3 +89,15 @@ pythonVersion = "3.12"
 venvPath = "."
 venv = ".venv"
 typeCheckingMode = "standard"
+
+[tool.pytest.ini_options]
+testpaths = ["apps/tests"]
+addopts = "-ra"
+markers = [
+    "integration: needs Docker (PostgreSQL + pgvector via testcontainers)",
+]
+filterwarnings = [
+    "error::DeprecationWarning:apps.*",
+    # Starlette 1.x prefers the httpx2 package for TestClient; httpx still works.
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]

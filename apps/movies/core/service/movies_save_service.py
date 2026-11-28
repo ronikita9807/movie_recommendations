@@ -1,5 +1,5 @@
 from apps.movies.core.ports.requires.movies_repo import MoviesRepository
-from apps.movies.core.service.data_service import MoviesDataService
+from apps.movies.core.ports.requires.movies_source import MoviesSource
 from apps.shared.core.exceptions import ConflictError
 from apps.shared.core.ports.transactions import TransactionManager
 
@@ -8,7 +8,7 @@ class MoviesSaveService:
     def __init__(
         self,
         movies_repo: MoviesRepository,
-        movies_data_service: MoviesDataService,
+        movies_data_service: MoviesSource,
         transactions: TransactionManager,
     ) -> None:
         self._movies_data_service = movies_data_service
