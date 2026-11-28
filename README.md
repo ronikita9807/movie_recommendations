@@ -129,6 +129,9 @@ uv run uvicorn apps.main:app --reload
 
 - Swagger: http://localhost:8000/docs (кастомный — http://localhost:8000/ui)
 - Первичное наполнение: `POST /update-movies`, затем `POST /update-movies-vectors`.
+- После обновления spaCy / модели `en_core_web_sm` / gensim / numpy вектора нужно
+  пересчитать (`DELETE /movies-vectors`, затем `POST /update-movies-vectors`, ~15 мин):
+  лемматизация меняется между версиями, и смешивать старые и новые вектора нельзя.
 - JSON — camelCase (`userId`, `movieId`, `releaseYear`…). Ошибки: `{"detail": "..."}`,
   404 — не найдено, 400 — уже существует, 409 — конфликт состояния, 422 — невалидный ввод.
 
