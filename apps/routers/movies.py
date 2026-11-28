@@ -1,8 +1,8 @@
 from dependency_injector.wiring import Provide, inject
-from fastapi import Depends, APIRouter, Path, HTTPException, status
-from sqlalchemy.exc import IntegrityError
+from fastapi import APIRouter, Depends, Path
 
 from apps.dependencies import Container
+from apps.movies.core.ports.dto.movie import MovieDTO
 from apps.movies.core.ports.queries.movies_query_service import MoviesQueryService
 from apps.movies.core.service.movie_vectors_generation_service import (
     MovieVectorsGenerationService,
@@ -11,34 +11,23 @@ from apps.movies.core.service.movies_save_service import MoviesSaveService
 from apps.movies.core.service.search_movie_by_description_service import (
     SearchMovieByDescriptionService,
 )
-from apps.routers.api.schemas import MessageResponse, ErrorResponse
+from apps.routers.api.schemas import ErrorResponse, MessageResponse
 
 router = APIRouter(tags=["movies"])
 
 
 @router.post(
     "/update-movies",
-    summary="Обновить (синхронизировать) каталог фильмов",
+    summary="Загрузить каталог фильмов",
     description=(
-        "Тригерит процесс обновления фильмов из источников данных. "
-        "Используйте при первичной загрузке или периодической синхронизации."
+        "Загружает фильмы из CSV-датасета в БД. Выполняется один раз: если каталог "
+        "уже загружен, вернётся 409 (у фильмов в датасете нет естественного "
+        "уникального ключа, поэтому повторная загрузка создала бы дубли). "
+        "Для перезагрузки сначала вызовите `DELETE /movies`."
     ),
     response_model=MessageResponse,
     responses={
-        200: {
-            "description": "Успешно инициировано обновление",
-            "content": {
-                "application/json": {
-                    "examples": {
-                        "ok": {
-                            "summary": "Стандартный успех",
-                            "value": {"message": "Movies saved successfully"},
-                        }
-                    }
-                }
-            },
-        },
-        500: {"model": ErrorResponse, "description": "Неожиданная ошибка"},
+        409: {"model": ErrorResponse, "description": "Каталог уже загружен"},
     },
 )
 @inject
@@ -46,170 +35,74 @@ def update_movies(
     movies_save_service: MoviesSaveService = Depends(
         Provide[Container.movies_save_service]
     ),
-):
+) -> MessageResponse:
     movies_save_service.update_movies()
-    return {"message": "Movies saved successfully"}
+    return MessageResponse(message="Movies saved successfully")
 
 
 @router.post(
     "/update-movies-vectors",
-    summary="Сгенерировать/обновить векторные представления фильмов",
+    summary="Сгенерировать векторные представления фильмов",
     description=(
-        "Создаёт/обновляет эмбеддинги фильмов для семантического поиска. "
-        "Повторные запуски безопасны; при конфликте уникальности вернётся 409."
+        "Строит эмбеддинги для фильмов, у которых их ещё нет. Повторный запуск "
+        "безопасен: уже посчитанные вектора пропускаются, прерванный запуск "
+        "продолжается с места остановки. Полный прогон занимает ~30 минут."
     ),
     response_model=MessageResponse,
-    responses={
-        200: {
-            "description": "Эмбеддинги успешно сгенерированы/обновлены",
-            "content": {
-                "application/json": {
-                    "examples": {
-                        "ok": {
-                            "summary": "Стандартный успех",
-                            "value": {"message": "Movies vectors saved successfully"},
-                        }
-                    }
-                }
-            },
-        },
-        409: {
-            "model": ErrorResponse,
-            "description": "Конфликт уникальности (например, попытка повторной вставки)",
-            "content": {
-                "application/json": {
-                    "examples": {
-                        "duplicate_key": {
-                            "summary": "Дубликат",
-                            "value": {
-                                "detail": "Duplicate key error: duplicate key value violates unique constraint ..."
-                            },
-                        }
-                    }
-                }
-            },
-        },
-    },
 )
 @inject
 def update_movies_vectors(
     movie_vectors_generation_service: MovieVectorsGenerationService = Depends(
         Provide[Container.movie_vectors_generation_service]
     ),
-):
-    try:
-        movie_vectors_generation_service.create_vectorized_representation()
-        return {"message": "Movies vectors saved successfully"}
-    except IntegrityError as e:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Duplicate key error: {e.orig}",
-        )
+) -> MessageResponse:
+    movie_vectors_generation_service.create_vectorized_representation()
+    return MessageResponse(message="Movies vectors saved successfully")
 
 
 @router.delete(
     "/movies",
     summary="Удалить все фильмы",
-    description="Полностью очищает коллекцию фильмов. Используйте с осторожностью.",
+    description=(
+        "Полностью очищает каталог фильмов. **Осторожно:** вместе с фильмами "
+        "каскадно удаляются все отзывы на них."
+    ),
     response_model=MessageResponse,
-    responses={
-        200: {
-            "description": "Фильмы удалены",
-            "content": {
-                "application/json": {
-                    "examples": {
-                        "ok": {
-                            "summary": "Стандартный успех",
-                            "value": {"message": "Movies deleted successfully"},
-                        }
-                    }
-                }
-            },
-        },
-    },
 )
 @inject
 def delete_movies(
     movies_save_service: MoviesSaveService = Depends(
         Provide[Container.movies_save_service]
     ),
-):
+) -> MessageResponse:
     movies_save_service.delete_movies()
-    return {"message": "Movies deleted successfully"}
+    return MessageResponse(message="Movies deleted successfully")
 
 
 @router.delete(
     "/movies-vectors",
     summary="Удалить все векторные представления",
-    description="Очищает таблицу/хранилище эмбеддингов, не затрагивая сами фильмы.",
+    description="Очищает таблицу эмбеддингов, не затрагивая сами фильмы.",
     response_model=MessageResponse,
-    responses={
-        200: {
-            "description": "Вектора удалены",
-            "content": {
-                "application/json": {
-                    "examples": {
-                        "ok": {
-                            "summary": "Стандартный успех",
-                            "value": {"message": "Movies vectors deleted successfully"},
-                        }
-                    }
-                }
-            },
-        },
-    },
 )
 @inject
 def delete_movie_vectors(
     movie_vectors_generation_service: MovieVectorsGenerationService = Depends(
         Provide[Container.movie_vectors_generation_service]
     ),
-):
+) -> MessageResponse:
     movie_vectors_generation_service.delete_movies_vectors()
-    return {"message": "Movies vectors deleted successfully"}
+    return MessageResponse(message="Movies vectors deleted successfully")
 
 
 @router.get(
     "/movies/by_name/{name}",
     summary="Поиск фильмов по названию",
     description=(
-        "Ищет фильмы по подстроке `name` "
-        "Возвращает массив объектов фильмов. "
-        "Пример запроса: `/api/movies/by_name/Harry Potter`"
+        "Ищет фильмы по подстроке `name` в названии без учёта регистра. "
+        "Пример запроса: `/movies/by_name/Harry Potter`."
     ),
-    responses={
-        200: {
-            "description": "Список найденных фильмов",
-            "content": {
-                "application/json": {
-                    "examples": {
-                        "multiple": {
-                            "summary": "Несколько совпадений",
-                            "value": [
-                                {
-                                    "id": 671,
-                                    "name": "Harry Potter and the Philosopher's Stone",
-                                    "year": 2001,
-                                    "description": "A boy discovers he's a wizard.",
-                                    "genres": ["Fantasy", "Adventure"],
-                                    "rating": 7.6,
-                                },
-                                {
-                                    "id": 672,
-                                    "name": "Harry Potter and the Chamber of Secrets",
-                                    "year": 2002,
-                                    "description": "The second year at Hogwarts.",
-                                    "genres": ["Fantasy", "Adventure"],
-                                    "rating": 7.4,
-                                },
-                            ],
-                        },
-                        "empty": {"summary": "Ничего не найдено", "value": []},
-                    }
-                }
-            },
-        }
-    },
+    response_model=list[MovieDTO],
 )
 @inject
 def find_by_name(
@@ -217,67 +110,57 @@ def find_by_name(
         ...,
         title="Film name",
         description="Часть или полное название фильма",
-        example="Harry Potter",
+        examples=["Harry Potter"],
     ),
     movies_query_service: MoviesQueryService = Depends(
         Provide[Container.movies_query_service]
     ),
-):
+) -> list[MovieDTO]:
     return movies_query_service.find_by_name(name=name)
 
 
-@router.get(
-    "/movies/by_desription/{description}",
-    summary="Семантический поиск по описанию",
-    description=(
-        "Ищет фильмы, близкие по смыслу к тексту `description` (например, с помощью векторного поиска). "
-        "Возвращает массив похожих фильмов, отсортированных по релевантности."
-    ),
-    responses={
-        200: {
-            "description": "Список релевантных фильмов",
-            "content": {
-                "application/json": {
-                    "examples": {
-                        "titanic_like": {
-                            "summary": "По описанию «Джек спасает Роуз с корабля»",
-                            "value": [
-                                {
-                                    "id": 597,
-                                    "name": "Titanic",
-                                    "year": 1997,
-                                    "description": "A love story aboard the ill-fated RMS Titanic.",
-                                    "genres": ["Drama", "Romance"],
-                                    "rating": 7.8,
-                                },
-                                {
-                                    "id": 152601,
-                                    "name": "A Night to Remember",
-                                    "year": 1958,
-                                    "description": "Dramatization of the sinking of the Titanic.",
-                                    "genres": ["Drama", "History"],
-                                    "rating": 7.4,
-                                },
-                            ],
-                        }
-                    }
-                }
-            },
-        }
-    },
-)
 @inject
-def find_by_desription(
+def _find_by_description(
     description: str = Path(
         ...,
         title="Film description",
-        description="Короткое описание сюжета/сцены",
-        example="Jack trying to save Rose from ship",
+        description="Короткое описание сюжета/сцены (на английском)",
+        examples=["Jack trying to save Rose from a sinking ship"],
     ),
     search_movie_by_description_service: SearchMovieByDescriptionService = Depends(
         Provide[Container.search_movie_by_description_service]
     ),
-):
+) -> list[MovieDTO]:
     return search_movie_by_description_service.find_movies_by_description(
         description=description
     )
+
+
+_DESCRIPTION_SEARCH_DOC = (
+    "Ищет 10 фильмов, ближайших по смыслу к тексту `description` "
+    "(cosine distance между Word2Vec-эмбеддингами). "
+    "Результаты отсортированы по релевантности. "
+    "Требует предварительного `POST /update-movies-vectors`."
+)
+
+router.add_api_route(
+    "/movies/by_description/{description}",
+    _find_by_description,
+    methods=["GET"],
+    summary="Семантический поиск по описанию",
+    description=_DESCRIPTION_SEARCH_DOC,
+    response_model=list[MovieDTO],
+)
+# Old path with a typo, kept for backward compatibility.
+router.add_api_route(
+    "/movies/by_desription/{description}",
+    _find_by_description,
+    methods=["GET"],
+    summary="Семантический поиск по описанию (устаревший путь)",
+    description=(
+        "Устаревший путь с опечаткой, используйте "
+        "`/movies/by_description/{description}`."
+    ),
+    response_model=list[MovieDTO],
+    deprecated=True,
+)

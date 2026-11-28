@@ -1,45 +1,67 @@
 from pydantic import UUID4
-from sqlalchemy import select, delete
-from sqlalchemy.orm import Session
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 
 from apps.reviews.core.domain.review import Review
-from apps.reviews.core.ports.comands.review import ReviewPublicCommand
 from apps.reviews.core.ports.requires.reviews_repo import ReviewsRepository
+from apps.reviews.infra.persistence.database.review.deserializer import (
+    deserialize_review,
+)
 from apps.reviews.infra.persistence.database.review.review import ReviewRow
 from apps.reviews.infra.persistence.database.review.serializer import serialize_review
+from apps.shared.core.exceptions import NotFoundError, ObjectExistsException
+from apps.shared.infra.persistence.database.errors import (
+    FOREIGN_KEY_VIOLATION,
+    UNIQUE_VIOLATION,
+    is_violation,
+)
+from apps.shared.infra.persistence.database.session import DatabaseSessionManager
 
 
 class PostgreSQLReviewsRepository(ReviewsRepository):
-    def __init__(self, session: Session):
-        self.session = session
+    """Works inside a transaction opened by the calling service."""
 
-    def save(self, review: Review) -> None:
-        review_row = serialize_review(review)
-        with self.session.begin():
-            self.session.add(review_row)
+    def __init__(self, session_manager: DatabaseSessionManager) -> None:
+        self._db = session_manager
 
-    def update(self, review_cmd: ReviewPublicCommand) -> None:
-        with self.session.begin():
-            stmt = select(ReviewRow).where(
-                ReviewRow.movie_id == review_cmd.movie_id,
-                ReviewRow.user_id == review_cmd.user_id,
-            )
-            existing = self.session.execute(stmt).scalar_one_or_none()
-            if not existing:
-                return
-            existing.text = review_cmd.text
-            existing.score = review_cmd.score
-            self.session.merge(existing)
+    def get(self, user_id: UUID4, movie_id: UUID4) -> Review | None:
+        row = self._get_row(user_id, movie_id)
+        return deserialize_review(row) if row else None
 
-    def delete_by_id(self, movie_id: UUID4, user_id: UUID4) -> None:
-        stmt = delete(ReviewRow).where(
-            ReviewRow.movie_id == movie_id,
-            ReviewRow.user_id == user_id,
+    def add(self, review: Review) -> None:
+        self._db.session.add(serialize_review(review))
+        try:
+            # Flush now so constraint violations surface as domain errors here.
+            self._db.session.flush()
+        except IntegrityError as error:
+            if is_violation(error, UNIQUE_VIOLATION):
+                raise ObjectExistsException(
+                    "Review already exists for this user and movie"
+                ) from error
+            if is_violation(error, FOREIGN_KEY_VIOLATION):
+                raise NotFoundError("User or movie not found") from error
+            raise
+
+    def update(self, review: Review) -> None:
+        row = self._get_row(review.user_id, review.movie_id)
+        if row is None:
+            raise NotFoundError("Review not found")
+        row.text = review.text
+        row.score = review.score
+
+    def delete_one(self, user_id: UUID4, movie_id: UUID4) -> bool:
+        stmt = (
+            delete(ReviewRow)
+            .where(ReviewRow.user_id == user_id, ReviewRow.movie_id == movie_id)
+            .returning(ReviewRow.id)
         )
-        with self.session.begin():
-            self.session.execute(stmt)
+        return self._db.session.execute(stmt).first() is not None
 
     def delete(self) -> None:
-        stmt = delete(ReviewRow)
-        with self.session.begin():
-            self.session.execute(stmt)
+        self._db.session.execute(delete(ReviewRow))
+
+    def _get_row(self, user_id: UUID4, movie_id: UUID4) -> ReviewRow | None:
+        stmt = select(ReviewRow).where(
+            ReviewRow.user_id == user_id, ReviewRow.movie_id == movie_id
+        )
+        return self._db.session.execute(stmt).scalar_one_or_none()

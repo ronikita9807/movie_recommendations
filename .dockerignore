@@ -1,0 +1,15 @@
+# Local virtualenv must not overwrite the one built inside the image
+.venv/
+.git/
+.idea/
+.vscode/
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.DS_Store
+.env
+
+# Large data files are mounted at runtime (see docker-compose.yml)
+apps/movies/core/service/data/

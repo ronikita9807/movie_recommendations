@@ -3,18 +3,20 @@ from typing import Protocol
 from pydantic import UUID4
 
 from apps.reviews.core.domain.review import Review
-from apps.reviews.core.ports.comands.review import ReviewPublicCommand
 
 
 class ReviewsRepository(Protocol):
-    def save(self, review: Review) -> None:
+    def get(self, user_id: UUID4, movie_id: UUID4) -> Review | None: ...
+
+    def add(self, review: Review) -> None:
+        """Raise ObjectExistsException if the user already reviewed the movie,
+        NotFoundError if the user or the movie does not exist."""
         ...
 
-    def update(self, review: ReviewPublicCommand) -> None:
+    def update(self, review: Review) -> None: ...
+
+    def delete_one(self, user_id: UUID4, movie_id: UUID4) -> bool:
+        """Delete the review; return False if there was nothing to delete."""
         ...
 
-    def delete_by_id(self, movie_id: UUID4, user_id: UUID4) -> None:
-        ...
-
-    def delete(self):
-        ...
+    def delete(self) -> None: ...

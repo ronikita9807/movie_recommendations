@@ -1,53 +1,52 @@
-from typing import Iterable
 from uuid import UUID
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from apps.movies.core.ports.dto.movie import MovieDTO, MovieShortDTO
 from apps.movies.core.ports.queries.movies_query_service import MoviesQueryService
 from apps.movies.infra.persistence.database.movie.movie import MovieRow
+from apps.movies.infra.persistence.database.movie_vector.movie_vector import (
+    MovieVectorRow,
+)
+from apps.shared.infra.persistence.database.session import DatabaseSessionManager
 
 
 class PostgreSQLMoviesQueryService(MoviesQueryService):
-    def __init__(self, session: Session):
-        self.session = session
+    def __init__(self, session_manager: DatabaseSessionManager) -> None:
+        self._db = session_manager
 
     def get_movies_by_ids(self, movie_ids: list[UUID]) -> list[MovieDTO]:
+        """Return movies in the order of `movie_ids` (e.g. by relevance)."""
         stmt = select(MovieRow).where(MovieRow.movie_id.in_(movie_ids))
-        with self.session.begin():
-            results = self.session.execute(stmt).scalars().all()
-        return [self._deserialize_movie(row) for row in results]
+        with self._db.transaction():
+            rows = self._db.session.execute(stmt).scalars().all()
+            by_id = {row.movie_id: self._deserialize_movie(row) for row in rows}
+        return [by_id[movie_id] for movie_id in movie_ids if movie_id in by_id]
 
-    def get_all_movies_by_batch(self, batch_size: int) -> Iterable[MovieShortDTO]:
-        offset = 0
-        while True:
-            stmt = select(MovieRow).limit(batch_size).offset(offset)
-            with self.session.begin():
-                batch = self.session.execute(stmt).scalars().all()
-            if not batch:
-                break
-            for row in batch:
-                yield self._deserialize_short_movie(row)
-            offset += batch_size
-
-    def get_all_movies(self) -> Iterable[MovieShortDTO]:
-        stmt = select(MovieRow)
-        with self.session.begin():
-            results = self.session.execute(stmt).scalars()
-            for row in results:
-                yield self._deserialize_short_movie(row)
+    def get_movies_without_vectors(self) -> list[MovieShortDTO]:
+        stmt = (
+            select(MovieRow.movie_id, MovieRow.title, MovieRow.plot)
+            .outerjoin(MovieVectorRow, MovieVectorRow.movie_id == MovieRow.movie_id)
+            .where(MovieVectorRow.movie_id.is_(None))
+        )
+        with self._db.transaction():
+            rows = self._db.session.execute(stmt).all()
+            return [
+                MovieShortDTO(movie_id=row.movie_id, title=row.title, plot=row.plot)
+                for row in rows
+            ]
 
     def find_by_name(self, name: str) -> list[MovieDTO]:
         pattern = f"%{name}%"
         stmt = select(MovieRow).where(MovieRow.title.ilike(pattern))
-        with self.session.begin():
-            results = self.session.execute(stmt).scalars().all()
-        return [self._deserialize_movie(row) for row in results]
+        with self._db.transaction():
+            rows = self._db.session.execute(stmt).scalars().all()
+            return [self._deserialize_movie(row) for row in rows]
 
     @staticmethod
     def _deserialize_movie(movie_row: MovieRow) -> MovieDTO:
         return MovieDTO(
+            movie_id=movie_row.movie_id,
             release_year=movie_row.release_year,
             title=movie_row.title,
             origin=movie_row.origin,
@@ -55,13 +54,5 @@ class PostgreSQLMoviesQueryService(MoviesQueryService):
             cast=movie_row.cast,
             genre=movie_row.genre,
             wiki_page=movie_row.wiki_page,
-            plot=movie_row.plot,
-        )
-
-    @staticmethod
-    def _deserialize_short_movie(movie_row: MovieRow) -> MovieShortDTO:
-        return MovieShortDTO(
-            movie_id=movie_row.movie_id,
-            title=movie_row.title,
             plot=movie_row.plot,
         )

@@ -1,8 +1,9 @@
 import pytest
 
-from apps.shared.core.service.vector_representation_service import (
+from apps.movies.core.service.vector_representation_service import (
     VectorRepresentationService,
 )
+from apps.shared.settings import get_settings
 
 
 @pytest.mark.parametrize(
@@ -928,7 +929,7 @@ from apps.shared.core.service.vector_representation_service import (
 def test_get_representation_with_valid_words(
     texts: list[str], vectors: list[list[float]]
 ):
-    service = VectorRepresentationService()
+    service = VectorRepresentationService(get_settings().word2vec_path)
     for i in range(len(texts)):
         res = service.get_representation(texts[i])
         assert res == vectors[i]

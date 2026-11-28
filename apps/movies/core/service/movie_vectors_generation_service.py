@@ -1,6 +1,4 @@
-import multiprocessing
-from functools import partial
-from uuid import UUID
+from itertools import batched
 
 from apps.movies.core.domain.movie_vector import MovieVector
 from apps.movies.core.ports.queries.movies_query_service import MoviesQueryService
@@ -8,6 +6,9 @@ from apps.movies.core.ports.requires.movie_vectors_repo import MovieVectorsRepos
 from apps.movies.core.service.vector_representation_service import (
     VectorRepresentationService,
 )
+from apps.shared.core.ports.transactions import TransactionManager
+
+BATCH_SIZE = 100
 
 
 class MovieVectorsGenerationService:
@@ -16,31 +17,33 @@ class MovieVectorsGenerationService:
         movie_vectors_repo: MovieVectorsRepository,
         movies_query_service: MoviesQueryService,
         vector_representation_service: VectorRepresentationService,
-    ):
+        transactions: TransactionManager,
+    ) -> None:
         self._movies_query_service = movies_query_service
         self._movie_vectors_repo = movie_vectors_repo
         self._vector_representation_service = vector_representation_service
+        self._transactions = transactions
 
     def create_vectorized_representation(self) -> None:
-        batch_size = 100
-        batch = []
-        for movie in self._movies_query_service.get_all_movies():
-            vector = self._vector_representation_service.get_representation(movie.plot)
-            batch.append(
+        # Only movies without a vector are processed, so a repeated run is a
+        # no-op and an interrupted one (the full run takes ~30 min) resumes.
+        # Vectorization is CPU-bound and slow: compute each batch outside of any
+        # transaction and write it in its own short one, so no DB connection is
+        # held while the model is running.
+        movies = self._movies_query_service.get_movies_without_vectors()
+        for movies_batch in batched(movies, BATCH_SIZE):
+            vectors = [
                 MovieVector(
                     movie_id=movie.movie_id,
-                    vector=vector,
+                    vector=self._vector_representation_service.get_representation(
+                        movie.plot
+                    ),
                 )
-            )
-            if len(batch) >= batch_size:
-                self._save_and_clear_batch(batch)
-
-        if batch:
-            self._save_and_clear_batch(batch)
-
-    def _save_and_clear_batch(self, batch: list[MovieVector]) -> None:
-        self._movie_vectors_repo.save(batch)
-        batch.clear()
+                for movie in movies_batch
+            ]
+            with self._transactions.transaction():
+                self._movie_vectors_repo.save(vectors)
 
     def delete_movies_vectors(self) -> None:
-        return self._movie_vectors_repo.delete()
+        with self._transactions.transaction():
+            self._movie_vectors_repo.delete()

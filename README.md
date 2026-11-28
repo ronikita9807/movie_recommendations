@@ -1,86 +1,205 @@
-# README
+# Movies Recommendations
 
-## About
+FastAPI-сервис для поиска фильмов по названию и по смысловому описанию сюжета
+(семантический поиск по эмбеддингам). Есть заготовка под пользователей и отзывы,
+на основе которых в будущем планируется персональная рекомендация.
 
-A project that provides tools for recommend movies by summary and by personal choice
+## Стек
 
-The project uses Python 3.12
+- Python 3.12
+- FastAPI + Uvicorn
+- PostgreSQL 15 + расширение [pgvector](https://github.com/pgvector/pgvector) ≥ 0.5 (cosine distance, индекс HNSW)
+- SQLAlchemy 2 + Alembic
+- dependency-injector (DI-контейнер)
+- Pydantic 2
+- spaCy (`en_core_web_sm`, лемматизация) + gensim (Word2Vec GoogleNews, 300-мерные вектора)
 
-## Установка зависимостей
-```bash
-pip install requirements.txt
+## Как работает поиск по описанию
+
+1. `POST /update-movies` читает CSV с датасетом и сохраняет фильмы в таблицу `movie`.
+2. `POST /update-movies-vectors` для каждого фильма лемматизирует сюжет (spaCy),
+   убирает стоп-слова и пунктуацию, усредняет Word2Vec-вектора слов и сохраняет
+   результат в `movie_vector.vector` (`vector(300)`).
+3. `GET /movies/by_description/{description}` строит такой же вектор для запроса
+   и ищет 10 ближайших фильмов оператором `<=>` (cosine distance) по HNSW-индексу
+   `vector_cosine_ops` (приближённый поиск, recall@10 ≈ 96% на этом датасете).
+
+## Структура проекта
+
 ```
-```bash
-python -m spacy download en_core_web_sm
-```
-## Проблема с установкой psycopg2:
-
-
-```bash
-brew install openssl@1.1
-```
-
-```bash
-brew --prefix openssl@1.1
-```
-
-```bash
-export LDFLAGS="-L$(brew --prefix openssl@1.1)/lib"
-export CPPFLAGS="-I$(brew --prefix openssl@1.1)/include"
-export PATH="/opt/homebrew/opt/openssl@1.1/bin:$PATH"
-```
-
-```bash
-source ~/.zshrc
-source ~/.bash_profile
-```
-
-```bash
-env LDFLAGS="-L$(brew --prefix openssl@1.1)/lib" CPPFLAGS="-I$(brew --prefix openssl@1.1)/include" pip install psycopg2
-```
-
-```bash
-pip install psycopg2-binary
-```
-
-
-## Data source:
-### Save csv file
-```bash
-by path: apps/shared/core/service/data/movies_dataset.csv
-https://www.kaggle.com/datasets/jrobischon/wikipedia-movie-plots
-```
-### Save vectors data
-```bash
-by path: apps/shared/core/service/data/googlenews-vectors-negative300.bin
-https://www.kaggle.com/datasets/leadbest/googlenewsvectorsnegative300
-```
-## DataBase migrations
-### Create migration
-```bash
-alembic revision --autogenerate -m "comment"
+apps/
+├── main.py              # FastAPI-приложение, подключение роутеров
+├── dependencies.py      # DI-контейнер (dependency-injector)
+├── mappers.py           # регистрация всех ORM-моделей (используется Alembic)
+├── routers/             # HTTP-слой: movies, users, reviews, base (/ui)
+├── movies/              # bounded context «фильмы»
+│   ├── core/
+│   │   ├── domain/      # доменные модели (pydantic)
+│   │   ├── ports/       # протоколы репозиториев/query-сервисов, DTO
+│   │   └── service/     # бизнес-логика + data/ с датасетом и w2v-моделью
+│   └── infra/
+│       ├── persistence/ # ORM-модели, (де)сериализаторы, SQL-репозитории
+│       └── queries/     # SQL query-сервисы (чтение)
+├── users/               # то же для пользователей
+├── reviews/             # то же для отзывов
+├── shared/              # базовые классы, сессии БД, исключения, settings.py
+└── tests/
+alembic/                 # миграции
+docker/Dockerfile
+docker-compose.yml       # db (Postgres + pgvector), migrate, api
 ```
 
-### Run migrations
+Архитектура — порты и адаптеры (hexagonal): `core` не зависит от `infra`,
+реализации подставляются через `apps/dependencies.py`.
+
+## Установка
+
+Зависимости управляются [uv](https://docs.astral.sh/uv/): список — в `pyproject.toml`,
+точные версии — в `uv.lock` (коммитится в git).
 
 ```bash
-alembic upgrade head
+uv sync              # создаст .venv (Python 3.12) и поставит runtime + dev-зависимости
+uv sync --no-dev     # только runtime (так ставится в Docker)
 ```
 
-## Run code formatter
+Модель spaCy `en_core_web_sm` ставится как обычная зависимость, отдельный
+`spacy download` не нужен. Драйвер БД — `psycopg2-binary`.
+
+Работа с зависимостями:
 
 ```bash
-ruff format apps
+uv add <package>           # runtime-зависимость
+uv add --dev <package>     # dev-зависимость
+uv lock --upgrade-package <package>   # обновить один пакет
 ```
 
-## Run code linter
+## Конфигурация
+
+Настройки читаются из переменных окружения и файла `.env` (`apps/shared/settings.py`):
+
+| Переменная | Обязательна | Описание |
+|------------|-------------|----------|
+| `DATABASE_URL` | да | `postgresql+psycopg2://user:password@host:port/db`; используется и приложением, и Alembic |
+| `MOVIES_DATA_DIR` | нет | папка с CSV и Word2Vec, по умолчанию `apps/movies/core/service/data` |
+
+Для локального запуска:
 
 ```bash
-ruff check apps --fix
+cp .env.example .env
 ```
 
-## How to build
+## Данные
+
+Файлы данных не хранятся в git и не попадают в Docker-образ, их нужно скачать
+вручную и положить в `apps/movies/core/service/data/` (или в `MOVIES_DATA_DIR`):
+
+| Файл | Источник |
+|------|----------|
+| `movies_dataset.csv` | https://www.kaggle.com/datasets/jrobischon/wikipedia-movie-plots |
+| `GoogleNews-vectors-negative300.bin` (~3.4 GB) | https://www.kaggle.com/datasets/leadbest/googlenewsvectorsnegative300 |
+
+Имена файлов должны совпадать в точности (регистр важен).
+
+## База данных
+
+Поднять только PostgreSQL (образ `pgvector/pgvector:pg15`) для локальной разработки:
 
 ```bash
-uvicorn main:app --reload
+docker compose up -d db
+```
+
+Порт на хосте — `POSTGRES_PORT` (по умолчанию 5432).
+
+> Раньше в compose был образ `postgres:15` без pgvector. Новый образ основан на
+> том же PostgreSQL 15, поэтому существующий том `postgres_data` подходит без
+> миграции данных.
+
+### Миграции
+
+```bash
+uv run alembic upgrade head                              # применить
+uv run alembic revision --autogenerate -m "comment"      # создать новую
+```
+
+## Запуск
+
+```bash
+uv run uvicorn apps.main:app --reload
+```
+
+- Swagger: http://localhost:8000/docs (кастомный — http://localhost:8000/ui)
+- Первичное наполнение: `POST /update-movies`, затем `POST /update-movies-vectors`.
+- JSON — camelCase (`userId`, `movieId`, `releaseYear`…). Ошибки: `{"detail": "..."}`,
+  404 — не найдено, 400 — уже существует, 409 — конфликт состояния, 422 — невалидный ввод.
+
+> Загрузка Word2Vec-модели занимает заметное время и ~3.5 GB памяти — она
+> происходит при первом обращении к сервису векторизации.
+
+## API
+
+| Метод | Путь | Описание |
+|-------|------|----------|
+| POST | `/update-movies` | Загрузить фильмы из CSV в БД (один раз; если каталог уже загружен — 409) |
+| POST | `/update-movies-vectors` | Сгенерировать эмбеддинги для фильмов без них (повторный запуск безопасен, ~30 мин на весь каталог) |
+| DELETE | `/movies` | Удалить все фильмы (каскадно удаляет отзывы) |
+| DELETE | `/movies-vectors` | Удалить все эмбеддинги |
+| GET | `/movies/by_name/{name}` | Поиск по подстроке в названии |
+| GET | `/movies/by_description/{description}` | Семантический поиск по описанию, 10 фильмов по релевантности (старый путь `/movies/by_desription/…` — deprecated) |
+| POST | `/user` | Создать пользователя (`userName` уникален), возвращает `userId` |
+| DELETE | `/users` | Удалить всех пользователей |
+| POST | `/review` | Создать отзыв (один на пару пользователь/фильм, `score` 1–10) |
+| PATCH | `/review` | Обновить отзыв |
+| DELETE | `/review` | Удалить отзыв пользователя к фильму |
+| GET | `/reviews/by_user_name/{name}` | Отзывы пользователя |
+| DELETE | `/reviews` | Удалить все отзывы |
+
+## Качество кода
+
+Настройки всех инструментов — в `pyproject.toml`.
+
+| Инструмент | Назначение | Команда |
+|------------|------------|---------|
+| ruff | линтер + isort | `uv run ruff check . --fix` |
+| ruff format | форматтер | `uv run ruff format .` |
+| mypy | проверка типов (с плагином pydantic) | `uv run mypy` |
+| pyright | проверка типов (режим `standard`) | `uv run pyright` |
+
+### pre-commit
+
+Хук запускает все проверки выше (плюс базовые: trailing whitespace, EOF, yaml/toml,
+большие файлы, актуальность `uv.lock`) перед каждым коммитом.
+
+```bash
+uv run pre-commit install            # один раз после клонирования
+uv run pre-commit run --all-files    # прогнать вручную по всему проекту
+```
+
+mypy и pyright запускаются через `uv run`, активировать `.venv` перед
+`git commit` не нужно.
+
+## Тесты
+
+```bash
+uv run pytest apps/tests
+```
+
+## Docker
+
+Весь стек — БД, миграции и API:
+
+```bash
+docker compose up --build
+```
+
+- `db` — PostgreSQL 15 + pgvector, данные в томе `postgres_data`;
+- `migrate` — одноразовый `alembic upgrade head`, стартует после готовности БД;
+- `api` — `uvicorn` на порту `API_PORT` (по умолчанию 8000), стартует после
+  успешных миграций; папка с данными монтируется с хоста в `/data` (read-only).
+
+Контейнеру API нужно ~4 GB памяти после загрузки Word2Vec.
+
+Только образ:
+
+```bash
+docker build -f docker/Dockerfile -t movies-recommendations .
 ```

@@ -1,0 +1,89 @@
+[project]
+name = "movies-recommendations"
+version = "0.1.0"
+description = "FastAPI service for searching and recommending movies by plot description"
+requires-python = ">=3.12,<3.13"
+# Direct dependencies only; exact versions (incl. transitive) are pinned in uv.lock.
+dependencies = [
+    "alembic>=1.12.0",
+    "dependency-injector>=4.43.0",
+    "en-core-web-sm",
+    "fastapi>=0.100.0",
+    "gensim>=4.3.3",
+    "numpy>=1.26.4",
+    "pgvector>=0.5.1",
+    "psycopg2-binary>=2.9.10",
+    "pydantic>=2.9.1",
+    "pydantic-settings>=2.6,<2.7",
+    "spacy>=3.7.5,<3.8",  # 3.7.6 is yanked and has no linux/aarch64 wheels
+    "sqlalchemy>=2.0.21",
+    "uvicorn>=0.23.0",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pre-commit>=4.7.0",
+    "pyright>=1.1.414",
+    "pytest>=8.3.3",
+    "ruff==0.6.4",  # keep in sync with rev in .pre-commit-config.yaml
+]
+
+[tool.uv]
+package = false  # application, not a library: don't build/install the project itself
+
+[tool.uv.sources]
+en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.7.1/en_core_web_sm-3.7.1-py3-none-any.whl" }
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+extend-exclude = [".idea"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "UP",  # pyupgrade
+]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI / dependency-injector idiom: `param = Depends(...)` in signatures
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Path",
+    "fastapi.Query",
+    "fastapi.Body",
+    "dependency_injector.wiring.Provide",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["apps"]
+# the local alembic/ migrations dir must not shadow the alembic package
+known-third-party = ["alembic"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["apps", "alembic"]
+plugins = ["pydantic.mypy"]
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+show_error_codes = true
+pretty = true
+
+[[tool.mypy.overrides]]
+module = ["gensim.*", "dependency_injector.*"]
+ignore_missing_imports = true
+
+[tool.pyright]
+include = ["apps", "alembic"]
+exclude = ["**/__pycache__", ".venv"]
+pythonVersion = "3.12"
+venvPath = "."
+venv = ".venv"
+typeCheckingMode = "standard"
