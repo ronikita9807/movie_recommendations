@@ -6,7 +6,7 @@ FastAPI-сервис для поиска фильмов по названию и
 
 ## Стек
 
-- Python 3.12
+- Python 3.13
 - FastAPI + Uvicorn
 - PostgreSQL 15 + расширение [pgvector](https://github.com/pgvector/pgvector) ≥ 0.5 (cosine distance, индекс HNSW)
 - SQLAlchemy 2 + Alembic
@@ -58,7 +58,7 @@ docker-compose.yml       # db (Postgres + pgvector), migrate, api
 точные версии — в `uv.lock` (коммитится в git).
 
 ```bash
-uv sync              # создаст .venv (Python 3.12) и поставит runtime + dev-зависимости
+uv sync              # создаст .venv (Python 3.13) и поставит runtime + dev-зависимости
 uv sync --no-dev     # только runtime (так ставится в Docker)
 ```
 

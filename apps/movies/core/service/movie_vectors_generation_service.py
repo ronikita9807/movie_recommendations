@@ -29,7 +29,7 @@ class MovieVectorsGenerationService:
         # transaction and write it in its own short one, so no DB connection is
         # held while the model is running.
         movies = self._movies_query_service.get_movies_without_vectors()
-        for movies_batch in batched(movies, BATCH_SIZE):
+        for movies_batch in batched(movies, BATCH_SIZE, strict=False):
             vectors = [
                 MovieVector(
                     movie_id=movie.movie_id,
