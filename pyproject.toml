@@ -1,0 +1,59 @@
+[project]
+name = "movies-recommendations"
+version = "0.1.0"
+description = "FastAPI service for searching and recommending movies by plot description"
+requires-python = ">=3.12,<3.13"
+
+# Runtime dependencies are pinned in requirements.txt,
+# dev tooling (linters, pre-commit) in requirements-dev.txt.
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+extend-exclude = [".idea"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "UP",  # pyupgrade
+]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI / dependency-injector idiom: `param = Depends(...)` in signatures
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Path",
+    "fastapi.Query",
+    "fastapi.Body",
+    "dependency_injector.wiring.Provide",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["apps"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["apps", "alembic"]
+plugins = ["pydantic.mypy"]
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+show_error_codes = true
+pretty = true
+
+[[tool.mypy.overrides]]
+module = ["gensim.*", "dependency_injector.*"]
+ignore_missing_imports = true
+
+[tool.pyright]
+include = ["apps", "alembic"]
+exclude = ["**/__pycache__", ".venv"]
+pythonVersion = "3.12"
+venvPath = "."
+venv = ".venv"
+typeCheckingMode = "standard"

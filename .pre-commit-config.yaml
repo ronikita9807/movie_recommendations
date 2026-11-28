@@ -1,0 +1,38 @@
+# Install once:  pip install -r requirements-dev.txt && pre-commit install
+# Run manually:  pre-commit run --all-files
+#
+# mypy and pyright run as local hooks from the active virtualenv (.venv),
+# so they see the real project dependencies (sqlalchemy, pydantic, fastapi...).
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: ["--maxkb=1024"]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.6.4  # keep in sync with ruff in requirements-dev.txt
+    hooks:
+      - id: ruff
+        args: ["--fix"]
+      - id: ruff-format
+
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy
+        entry: mypy
+        language: system
+        types: [python]
+        pass_filenames: false  # uses `files` from [tool.mypy] in pyproject.toml
+      - id: pyright
+        name: pyright
+        entry: pyright
+        language: system
+        types: [python]
+        pass_filenames: false  # uses `include` from [tool.pyright] in pyproject.toml
