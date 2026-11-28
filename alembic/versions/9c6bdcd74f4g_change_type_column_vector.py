@@ -25,7 +25,11 @@ def upgrade():
 
 def downgrade():
     # Возвращаем тип колонки vector обратно в ARRAY(Float)
-    op.execute("ALTER TABLE movie_vector ALTER COLUMN vector TYPE FLOAT8[]")
+    # pgvector has no direct vector -> float8[] cast, go through real[]
+    op.execute(
+        "ALTER TABLE movie_vector ALTER COLUMN vector TYPE FLOAT8[] "
+        "USING vector::real[]::float8[]"
+    )
 
     # Удаляем расширение pgvector
     op.execute("DROP EXTENSION IF EXISTS vector")
