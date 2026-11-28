@@ -53,17 +53,24 @@ docker-compose.yml       # PostgreSQL для локальной разработ
 
 ## Установка
 
+Зависимости управляются [uv](https://docs.astral.sh/uv/): список — в `pyproject.toml`,
+точные версии — в `uv.lock` (коммитится в git).
+
 ```bash
-python3.12 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements-dev.txt   # runtime + линтеры и pre-commit
-python -m spacy download en_core_web_sm
+uv sync              # создаст .venv (Python 3.12) и поставит runtime + dev-зависимости
+uv sync --no-dev     # только runtime (так ставится в Docker)
 ```
 
-`requirements.txt` содержит только runtime-зависимости (используется в Docker),
-`requirements-dev.txt` дополнительно ставит pytest, ruff, mypy, pyright и pre-commit.
+Модель spaCy `en_core_web_sm` ставится как обычная зависимость, отдельный
+`spacy download` не нужен. Драйвер БД — `psycopg2-binary`.
 
-Драйвер БД — `psycopg2-binary` (готовые wheels, сборка из исходников не нужна).
+Работа с зависимостями:
+
+```bash
+uv add <package>           # runtime-зависимость
+uv add --dev <package>     # dev-зависимость
+uv lock --upgrade-package <package>   # обновить один пакет
+```
 
 ## Данные
 
@@ -96,14 +103,14 @@ docker compose up -d db
 ### Миграции
 
 ```bash
-alembic upgrade head                              # применить
-alembic revision --autogenerate -m "comment"      # создать новую
+uv run alembic upgrade head                              # применить
+uv run alembic revision --autogenerate -m "comment"      # создать новую
 ```
 
 ## Запуск
 
 ```bash
-uvicorn apps.main:app --reload
+uv run uvicorn apps.main:app --reload
 ```
 
 - Swagger: http://localhost:8000/docs (кастомный — http://localhost:8000/ui)
@@ -136,29 +143,28 @@ uvicorn apps.main:app --reload
 
 | Инструмент | Назначение | Команда |
 |------------|------------|---------|
-| ruff | линтер + isort | `ruff check . --fix` |
-| ruff format | форматтер | `ruff format .` |
-| mypy | проверка типов (с плагином pydantic) | `mypy` |
-| pyright | проверка типов (режим `standard`) | `pyright` |
+| ruff | линтер + isort | `uv run ruff check . --fix` |
+| ruff format | форматтер | `uv run ruff format .` |
+| mypy | проверка типов (с плагином pydantic) | `uv run mypy` |
+| pyright | проверка типов (режим `standard`) | `uv run pyright` |
 
 ### pre-commit
 
 Хук запускает все проверки выше (плюс базовые: trailing whitespace, EOF, yaml/toml,
-большие файлы) перед каждым коммитом.
+большие файлы, актуальность `uv.lock`) перед каждым коммитом.
 
 ```bash
-pre-commit install            # один раз после клонирования
-pre-commit run --all-files    # прогнать вручную по всему проекту
+uv run pre-commit install            # один раз после клонирования
+uv run pre-commit run --all-files    # прогнать вручную по всему проекту
 ```
 
-mypy и pyright запускаются как локальные хуки из активного виртуального
-окружения, поэтому перед `git commit` должен быть активирован `.venv`
-(PyCharm делает это сам, если `.venv` выбран интерпретатором проекта).
+mypy и pyright запускаются через `uv run`, активировать `.venv` перед
+`git commit` не нужно.
 
 ## Тесты
 
 ```bash
-pytest apps/tests
+uv run pytest apps/tests
 ```
 
 ## Docker
