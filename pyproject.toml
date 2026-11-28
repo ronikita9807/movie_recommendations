@@ -27,7 +27,7 @@ dev = [
     "pre-commit>=4.7.0",
     "pyright>=1.1.414",
     "pytest>=9.2.0",
-    "ruff==0.6.4", # keep in sync with rev in .pre-commit-config.yaml
+    "ruff==0.17.6",  # keep in sync with rev in .pre-commit-config.yaml
     "testcontainers[postgres]>=4.15.0",
 ]
 
