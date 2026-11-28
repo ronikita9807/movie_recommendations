@@ -8,7 +8,7 @@ FastAPI-сервис для поиска фильмов по названию и
 
 - Python 3.12
 - FastAPI + Uvicorn
-- PostgreSQL 15 + расширение [pgvector](https://github.com/pgvector/pgvector) (cosine distance, индекс `ivfflat`)
+- PostgreSQL 15 + расширение [pgvector](https://github.com/pgvector/pgvector) ≥ 0.5 (cosine distance, индекс HNSW)
 - SQLAlchemy 2 + Alembic
 - dependency-injector (DI-контейнер)
 - Pydantic 2
@@ -20,8 +20,9 @@ FastAPI-сервис для поиска фильмов по названию и
 2. `POST /update-movies-vectors` для каждого фильма лемматизирует сюжет (spaCy),
    убирает стоп-слова и пунктуацию, усредняет Word2Vec-вектора слов и сохраняет
    результат в `movie_vector.vector` (`vector(300)`).
-3. `GET /movies/by_desription/{description}` строит такой же вектор для запроса
-   и ищет 10 ближайших фильмов оператором `<=>` (cosine distance) в pgvector.
+3. `GET /movies/by_description/{description}` строит такой же вектор для запроса
+   и ищет 10 ближайших фильмов оператором `<=>` (cosine distance) по HNSW-индексу
+   `vector_cosine_ops` (приближённый поиск, recall@10 ≈ 96% на этом датасете).
 
 ## Структура проекта
 
@@ -41,11 +42,11 @@ apps/
 │       └── queries/     # SQL query-сервисы (чтение)
 ├── users/               # то же для пользователей
 ├── reviews/             # то же для отзывов
-├── shared/              # базовые классы, подключение к БД, исключения
+├── shared/              # базовые классы, сессии БД, исключения, settings.py
 └── tests/
 alembic/                 # миграции
 docker/Dockerfile
-docker-compose.yml       # PostgreSQL для локальной разработки
+docker-compose.yml       # db (Postgres + pgvector), migrate, api
 ```
 
 Архитектура — порты и адаптеры (hexagonal): `core` не зависит от `infra`,
@@ -72,10 +73,25 @@ uv add --dev <package>     # dev-зависимость
 uv lock --upgrade-package <package>   # обновить один пакет
 ```
 
+## Конфигурация
+
+Настройки читаются из переменных окружения и файла `.env` (`apps/shared/settings.py`):
+
+| Переменная | Обязательна | Описание |
+|------------|-------------|----------|
+| `DATABASE_URL` | да | `postgresql+psycopg2://user:password@host:port/db`; используется и приложением, и Alembic |
+| `MOVIES_DATA_DIR` | нет | папка с CSV и Word2Vec, по умолчанию `apps/movies/core/service/data` |
+
+Для локального запуска:
+
+```bash
+cp .env.example .env
+```
+
 ## Данные
 
-Файлы данных не хранятся в git, их нужно скачать вручную и положить в
-`apps/movies/core/service/data/`:
+Файлы данных не хранятся в git и не попадают в Docker-образ, их нужно скачать
+вручную и положить в `apps/movies/core/service/data/` (или в `MOVIES_DATA_DIR`):
 
 | Файл | Источник |
 |------|----------|
@@ -86,19 +102,17 @@ uv lock --upgrade-package <package>   # обновить один пакет
 
 ## База данных
 
-Поднять PostgreSQL:
+Поднять только PostgreSQL (образ `pgvector/pgvector:pg15`) для локальной разработки:
 
 ```bash
 docker compose up -d db
 ```
 
-Параметры подключения захардкожены в `alembic.ini` и
-`apps/shared/infra/persistence/database/base.py`:
-`postgresql+psycopg2://postgres:password@localhost:5432/pet_project_db`.
+Порт на хосте — `POSTGRES_PORT` (по умолчанию 5432).
 
-> ⚠️ Миграции выполняют `CREATE EXTENSION vector`, а образ `postgres:15` из
-> `docker-compose.yml` не содержит pgvector. Нужен образ с расширением,
-> например `pgvector/pgvector:pg15`.
+> Раньше в compose был образ `postgres:15` без pgvector. Новый образ основан на
+> том же PostgreSQL 15, поэтому существующий том `postgres_data` подходит без
+> миграции данных.
 
 ### Миграции
 
@@ -170,6 +184,21 @@ uv run pytest apps/tests
 ```
 
 ## Docker
+
+Весь стек — БД, миграции и API:
+
+```bash
+docker compose up --build
+```
+
+- `db` — PostgreSQL 15 + pgvector, данные в томе `postgres_data`;
+- `migrate` — одноразовый `alembic upgrade head`, стартует после готовности БД;
+- `api` — `uvicorn` на порту `API_PORT` (по умолчанию 8000), стартует после
+  успешных миграций; папка с данными монтируется с хоста в `/data` (read-only).
+
+Контейнеру API нужно ~4 GB памяти после загрузки Word2Vec.
+
+Только образ:
 
 ```bash
 docker build -f docker/Dockerfile -t movies-recommendations .

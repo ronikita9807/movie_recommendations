@@ -10,3 +10,6 @@
 .mypy_cache/
 .DS_Store
 .env
+
+# Large data files are mounted at runtime (see docker-compose.yml)
+apps/movies/core/service/data/

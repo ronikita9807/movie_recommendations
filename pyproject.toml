@@ -14,7 +14,8 @@ dependencies = [
     "pgvector>=0.5.1",
     "psycopg2-binary>=2.9.10",
     "pydantic>=2.9.1",
-    "spacy>=3.7.6",
+    "pydantic-settings>=2.6,<2.7",
+    "spacy>=3.7.5,<3.8",  # 3.7.6 is yanked and has no linux/aarch64 wheels
     "sqlalchemy>=2.0.21",
     "uvicorn>=0.23.0",
 ]

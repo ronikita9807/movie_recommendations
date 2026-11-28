@@ -1,15 +1,52 @@
-version: '3'
+# Local stack: Postgres + pgvector, one-off migrations, API.
+#   cp .env.example .env    # for running the app outside Docker
+#   docker compose up --build
+# Data files (CSV + word2vec, see README) are mounted from the host, not baked into the image.
+
+x-app: &app
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  image: movies-recommendations:local
+  environment:
+    DATABASE_URL: postgresql+psycopg2://postgres:password@db:5432/pet_project_db
+    MOVIES_DATA_DIR: /data
+
 services:
   db:
-    image: postgres:15
+    # Same PostgreSQL major (15) as before, plus the pgvector extension the
+    # migrations require; the existing data volume stays compatible.
+    image: pgvector/pgvector:pg15
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: password
       POSTGRES_DB: pet_project_db
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d pet_project_db"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    ports:
+      - "${API_PORT:-8000}:8000"
+    volumes:
+      - ./apps/movies/core/service/data:/data:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   postgres_data:

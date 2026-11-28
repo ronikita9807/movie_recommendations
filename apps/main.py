@@ -1,6 +1,10 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
+from apps.dependencies import Container
 from apps.routers import base, movies, reviews, users
 from apps.shared.core.exceptions import (
     AppError,
@@ -9,7 +13,18 @@ from apps.shared.core.exceptions import (
     ObjectExistsException,
 )
 
-app = FastAPI()
+# Instantiating the container wires the router modules listed in its
+# WiringConfiguration (Provide[...] markers in endpoint signatures).
+container = Container()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    yield
+    container.db().dispose()
+
+
+app = FastAPI(lifespan=lifespan)
 
 app.include_router(base.router)
 app.include_router(movies.router, tags=["movies"])

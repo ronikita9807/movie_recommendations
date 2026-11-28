@@ -30,8 +30,8 @@ from apps.reviews.infra.persistence.database.review.sql_reviews_repo import (
 from apps.reviews.infra.queries.sql_reviews_query_service import (
     PostgreSQLReviewsQueryService,
 )
-from apps.shared.infra.persistence.database.base import DATABASE_URL
 from apps.shared.infra.persistence.database.session import DatabaseSessionManager
+from apps.shared.settings import get_settings
 from apps.users.core.service.users_creation_service import UsersCreationService
 from apps.users.infra.persistence.database.user.sql_users_repo import (
     PostgreSQLUsersRepository,
@@ -43,7 +43,6 @@ class Container(containers.DeclarativeContainer):
         modules=[
             "apps.routers.movies",
             "apps.routers.users",
-            "apps.routers.base",
             "apps.routers.reviews",
         ]
     )
@@ -54,7 +53,11 @@ class Container(containers.DeclarativeContainer):
     #   not build two engines or load the 3.4 GB word2vec model twice.
     # - Singleton for stateless repositories/services: they hold no session,
     #   the per-request session comes from DatabaseSessionManager.
-    db = providers.ThreadSafeSingleton(DatabaseSessionManager, url=DATABASE_URL)
+    settings = providers.Singleton(get_settings)
+
+    db = providers.ThreadSafeSingleton(
+        DatabaseSessionManager, url=settings.provided.database_url
+    )
 
     movies_repo = providers.Singleton(PostgreSQLMoviesRepository, session_manager=db)
     movie_vectors_repo = providers.Singleton(
@@ -73,9 +76,11 @@ class Container(containers.DeclarativeContainer):
         PostgreSQLReviewsQueryService, session_manager=db
     )
 
-    movies_data_service = providers.ThreadSafeSingleton(MoviesDataService)
+    movies_data_service = providers.ThreadSafeSingleton(
+        MoviesDataService, csv_path=settings.provided.movies_csv_path
+    )
     vector_representation_service = providers.ThreadSafeSingleton(
-        VectorRepresentationService
+        VectorRepresentationService, word2vec_path=settings.provided.word2vec_path
     )
 
     movies_save_service = providers.Singleton(

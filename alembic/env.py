@@ -5,10 +5,15 @@ from sqlalchemy import MetaData, engine_from_config, pool
 
 from apps.mappers import init_all_mappers
 from apps.shared.infra.persistence.database.base import Base
+from apps.shared.settings import get_settings
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
+
+# Single source of truth for the DB URL: DATABASE_URL env / .env (see Settings).
+# "%" must be escaped for configparser interpolation.
+config.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
 
 
 def get_decl_meta() -> MetaData:

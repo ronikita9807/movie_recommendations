@@ -18,16 +18,14 @@ class ReviewRow(Base):
         UniqueConstraint("user_id", "movie_id", name="uq_reviews_user_id_movie_id"),
     )
 
-    id: Mapped[UUID] = mapped_column(primary_key=True, index=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
     user_id: Mapped[UUID] = mapped_column(
         ForeignKey("users.user_id", ondelete="CASCADE"),
     )
     movie_id: Mapped[UUID] = mapped_column(
         ForeignKey("movie.movie_id", ondelete="CASCADE"),
     )
-    # Nullable in the DB schema, while the domain model requires text.
-    # TODO: decide whether text is optional and align schema and domain.
-    text: Mapped[str] = mapped_column(nullable=True)
+    text: Mapped[str]
     score: Mapped[int]
 
     user: Mapped["UserRow"] = relationship(back_populates="reviews")
