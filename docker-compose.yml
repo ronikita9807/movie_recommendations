@@ -41,6 +41,11 @@ services:
 
   api:
     <<: *app
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:password@db:5432/pet_project_db
+      MOVIES_DATA_DIR: /data
+      # Taken from the shell or .env; the API refuses to start without it.
+      API_KEY: ${API_KEY:-}
     ports:
       - "${API_PORT:-8000}:8000"
     volumes:

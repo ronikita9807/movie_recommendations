@@ -1,11 +1,12 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request, status
+from fastapi import Depends, FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
 from apps.dependencies import Container
 from apps.routers import base, movies, reviews, users
+from apps.routers.api.security import make_api_key_guard
 from apps.shared.core.exceptions import (
     AppError,
     ConflictError,
@@ -26,10 +27,15 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(lifespan=lifespan)
 
-app.include_router(base.router)
-app.include_router(movies.router, tags=["movies"])
-app.include_router(users.router, tags=["users"])
-app.include_router(reviews.router, tags=["reviews"])
+require_api_key = make_api_key_guard(
+    lambda: container.settings().api_key.get_secret_value()
+)
+_protected = [Depends(require_api_key)]
+
+app.include_router(base.router)  # docs UI stays public
+app.include_router(movies.router, tags=["movies"], dependencies=_protected)
+app.include_router(users.router, tags=["users"], dependencies=_protected)
+app.include_router(reviews.router, tags=["reviews"], dependencies=_protected)
 
 # Single place where domain errors become HTTP responses; services never raise
 # HTTPException. 400 for "already exists" is kept for API compatibility.

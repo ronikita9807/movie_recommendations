@@ -7,16 +7,19 @@ from alembic import command
 from alembic.config import Config
 from dependency_injector import providers
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import create_engine, text
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.core.docker_client import DockerClient
 
 from apps.dependencies import Container
+from apps.routers.api.security import API_KEY_HEADER
 from apps.shared.settings import Settings
 from apps.tests.fakes import FakeMoviesSource, KeywordVectorizer
 
 ROOT = Path(__file__).resolve().parents[3]
 PGVECTOR_IMAGE = "pgvector/pgvector:pg17"  # same as docker-compose.yml
+API_KEY = "test-api-key-0123456789"
 
 KEYWORDS = ["ship", "space", "love"]
 MOVIES: list[dict[str, str | int]] = [
@@ -67,7 +70,8 @@ def database_url(postgres: PostgresContainer) -> str:
 def app_container(database_url: str) -> Iterator[Container]:
     from apps.main import container
 
-    container.settings.override(providers.Object(Settings(database_url=database_url)))
+    settings = Settings(database_url=database_url, api_key=SecretStr(API_KEY))
+    container.settings.override(providers.Object(settings))
     container.vector_representation_service.override(
         providers.Object(KeywordVectorizer(KEYWORDS, dimensions=300))
     )
@@ -82,7 +86,7 @@ def app_container(database_url: str) -> Iterator[Container]:
 def client(app_container: Container) -> Iterator[TestClient]:
     from apps.main import app
 
-    with TestClient(app) as test_client:
+    with TestClient(app, headers={API_KEY_HEADER: API_KEY}) as test_client:
         yield test_client
 
 
