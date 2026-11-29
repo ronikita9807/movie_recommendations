@@ -57,7 +57,11 @@ def alembic_config(database_url: str) -> Config:
 def postgres() -> Iterator[PostgresContainer]:
     try:
         DockerClient().client.ping()
-    except Exception:  # any failure here means "no usable Docker daemon"
+    except Exception as error:  # any failure here means "no usable Docker daemon"
+        # CI sets REQUIRE_INTEGRATION_TESTS=1: a missing Docker socket there must
+        # fail the run instead of silently skipping half of the suite.
+        if os.environ.get("REQUIRE_INTEGRATION_TESTS") == "1":
+            pytest.fail(f"Docker is required but not available: {error}")
         pytest.skip("Docker is not available: integration tests need it")
     with PostgresContainer(PGVECTOR_IMAGE, driver="psycopg2") as container:
         yield container

@@ -1,0 +1,85 @@
+# Production stack on the server: Postgres + pgvector, one-off migrations, API.
+# The deploy workflow copies this file to /opt/movies/compose.yaml on the server,
+# next to /opt/movies/.env (secrets, see deploy/.env.prod.example) and
+# /opt/movies/data (movies_dataset.csv). See deploy/README.md.
+#
+# The API is not exposed to the internet: it listens on 127.0.0.1 only and is
+# reached through an SSH tunnel (or by other containers on this network).
+
+name: movies
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql+psycopg2://movies:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/movies
+  MOVIES_DATA_DIR: /data
+
+x-app: &app
+  # APP_IMAGE is set by deploy/deploy.sh to the tested image pinned by digest.
+  # `latest` is moved to that digest only after a successful rollout, so a manual
+  # `docker compose up -d` runs the deployed version.
+  image: ${APP_IMAGE:-ghcr.io/ronikita9807/movie_recommendations:latest}
+  logging: *logging
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: movies
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: movies
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U movies -d movies"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  migrate:
+    <<: *app
+    restart: "no"
+    environment: *app-env
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      # The embedding model (~1.2 GB) is downloaded here on first use and kept
+      # across container restarts and image updates.
+      MODELS_CACHE_DIR: /models
+      API_KEY: ${API_KEY:?set API_KEY in .env}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./data:/data:ro
+      - models_cache:/models
+    healthcheck:
+      # The slim image has no curl; /health touches neither the DB nor the model.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  postgres_data:
+  models_cache:
