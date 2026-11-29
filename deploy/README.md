@@ -32,7 +32,7 @@ API наружу **не открыт**: слушает `127.0.0.1:8000`, дос�
 4. **Servers → Add server**:
    - Location: Falkenstein / Nuremberg / Helsinki;
    - Image: Ubuntu 24.04;
-   - Type: Shared vCPU, **x86**, 8 GB RAM (CX32 или аналог);
+   - Type: Shared vCPU, **Arm64** (CAX), 4–8 GB RAM — образ собирается под arm64;
    - Networking: Public IPv4 + IPv6;
    - SSH key — свой; Firewall — созданный выше; Backups — выключено.
 5. Зайти: `ssh -i ~/.ssh/id_ed25519_hetzner root@<IP>`.

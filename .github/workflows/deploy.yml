@@ -27,7 +27,9 @@ jobs:
   build:
     name: Build and push image
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
-    runs-on: ubuntu-latest
+    # The server is ARM (Hetzner CAX): build natively on a GitHub ARM runner
+    # (free for public repositories) instead of emulating arm64 with QEMU.
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
         with:
