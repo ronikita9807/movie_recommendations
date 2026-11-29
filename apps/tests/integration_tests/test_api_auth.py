@@ -32,3 +32,10 @@ def test_request_with_wrong_api_key_returns_401(client: TestClient) -> None:
 def test_docs_are_public(client: TestClient) -> None:
     for path in ("/docs", "/openapi.json", "/ui"):
         assert client.get(path, headers={API_KEY_HEADER: ""}).status_code == 200
+
+
+def test_health_without_api_key_returns_ok(client: TestClient) -> None:
+    response = client.get("/health", headers={API_KEY_HEADER: ""})
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
