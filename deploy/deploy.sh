@@ -65,7 +65,13 @@ if wait_healthy; then
   docker compose up -d --no-deps bot
   echo "$NEW_IMAGE" > "$STATE_FILE"
   echo "==> deployed $NEW_IMAGE"
-  docker image prune -f >/dev/null
+  # Manual commands (`docker compose run ...` without APP_IMAGE) use the local
+  # :latest tag; point it at the deployed image, or they run a stale one.
+  docker tag "$NEW_IMAGE" "${NEW_IMAGE%@*}:latest"
+  # Images are pulled by digest, so old ones stay referenced and a plain
+  # `prune` never removes them. Remove every image no container uses; a
+  # rollback pulls its image again by digest.
+  docker image prune -af >/dev/null
   # Warm up: the embedding model is loaded lazily (and downloaded on the very
   # first run), so one search now keeps the first user request fast.
   # Best effort: a failed warm-up does not fail the deploy.
