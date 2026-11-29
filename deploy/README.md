@@ -25,7 +25,9 @@ API наружу **не открыт**: слушает `127.0.0.1:8000`, дос�
 1. Зарегистрироваться на https://accounts.hetzner.com/signUp, подтвердить почту
    и платёжные данные. Затем Cloud Console: https://console.hetzner.cloud →
    создать проект.
-2. **Security → SSH keys** — добавить свой публичный ключ (`~/.ssh/id_ed25519.pub`).
+2. **Security → SSH keys** — добавить свой публичный ключ. Отдельный под этот сервер:
+   `ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_hetzner -C "hetzner-movies"`, в Hetzner
+   вставить содержимое `~/.ssh/id_ed25519_hetzner.pub`.
 3. **Firewalls → Create firewall**: inbound — только TCP 22 (и ICMP, если нужен ping).
 4. **Servers → Add server**:
    - Location: Falkenstein / Nuremberg / Helsinki;
@@ -33,7 +35,7 @@ API наружу **не открыт**: слушает `127.0.0.1:8000`, дос�
    - Type: Shared vCPU, **x86**, 8 GB RAM (CX32 или аналог);
    - Networking: Public IPv4 + IPv6;
    - SSH key — свой; Firewall — созданный выше; Backups — выключено.
-5. Зайти: `ssh root@<IP>`.
+5. Зайти: `ssh -i ~/.ssh/id_ed25519_hetzner root@<IP>`.
 
 ## 2. Первичная настройка (один раз, под root)
 
@@ -68,7 +70,7 @@ grep -ri '^PasswordAuthentication' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/
 ssh-keygen -t ed25519 -f ~/.ssh/movies_deploy -N "" -C "github-actions-deploy"
 
 # Разрешить вход под deploy этим ключом и своим личным (для туннеля и scp)
-cat ~/.ssh/movies_deploy.pub ~/.ssh/id_ed25519.pub | ssh root@<IP> \
+cat ~/.ssh/movies_deploy.pub ~/.ssh/id_ed25519_hetzner.pub | ssh root@<IP> \
   'install -m 600 -o deploy -g deploy /dev/stdin /home/deploy/.ssh/authorized_keys'
 
 ssh -i ~/.ssh/movies_deploy deploy@<IP> docker ps   # проверка
