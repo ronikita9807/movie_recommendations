@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from apps.main import app
 from apps.movies.core.ports.dto.movie import MovieDTO
+from apps.movies.core.ports.dto.vectorization import VectorizationStatusDTO
 from apps.reviews.core.ports.commands.review import ReviewPublicCommand
 from apps.reviews.core.ports.commands.review_delete_command import (
     ReviewDeletePublicCommand,
@@ -20,6 +21,7 @@ MODELS_WITH_EXAMPLES: list[type[BaseModel]] = [
     MovieDTO,
     ReviewDTO,
     UserDTO,
+    VectorizationStatusDTO,
 ]
 
 

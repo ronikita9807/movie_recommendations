@@ -1,10 +1,11 @@
 from typing import Annotated
 
 from dependency_injector.wiring import Provide, inject
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Depends, Path, Query, status
 
 from apps.dependencies import Container
 from apps.movies.core.ports.dto.movie import MovieDTO
+from apps.movies.core.ports.dto.vectorization import VectorizationStatusDTO
 from apps.movies.core.ports.queries.movies_query_service import MoviesQueryService
 from apps.movies.core.service.movie_vectors_generation_service import (
     MovieVectorsGenerationService,
@@ -13,6 +14,7 @@ from apps.movies.core.service.movies_save_service import MoviesSaveService
 from apps.movies.core.service.search_movie_by_description_service import (
     SearchMovieByDescriptionService,
 )
+from apps.movies.core.service.vectorization_job import VectorizationJob
 from apps.routers.api.schemas import ErrorResponse, MessageResponse
 
 router = APIRouter(tags=["movies"])
@@ -42,24 +44,48 @@ def update_movies(
     return MessageResponse(message="Movies saved successfully")
 
 
+_RUNNING_CONFLICT = {
+    "model": ErrorResponse,
+    "description": "Идёт векторизация, дождитесь её окончания",
+}
+
+
 @router.post(
     "/update-movies-vectors",
-    summary="Сгенерировать векторные представления фильмов",
+    summary="Запустить векторизацию фильмов в фоне",
     description=(
-        "Строит эмбеддинги для фильмов, у которых их ещё нет. Повторный запуск "
-        "безопасен: уже посчитанные вектора пропускаются, прерванный запуск "
-        "продолжается с места остановки. Полный прогон занимает ~30 минут."
+        "Запускает в фоне расчёт эмбеддингов для фильмов, у которых их ещё нет, "
+        "и сразу возвращает статус (202). Ход работы — "
+        "`GET /movies-vectors/status`. Если векторизация уже идёт, новая не "
+        "запускается, возвращается текущий статус. Уже посчитанные вектора "
+        "пропускаются, прерванный запуск продолжается с места остановки. "
+        "Весь каталог — ~1–1.5 ч на CPU."
     ),
-    response_model=MessageResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=VectorizationStatusDTO,
 )
 @inject
 def update_movies_vectors(
-    movie_vectors_generation_service: MovieVectorsGenerationService = Depends(
-        Provide[Container.movie_vectors_generation_service]
+    vectorization_job: VectorizationJob = Depends(Provide[Container.vectorization_job]),
+) -> VectorizationStatusDTO:
+    return vectorization_job.start()
+
+
+@router.get(
+    "/movies-vectors/status",
+    summary="Статус векторизации фильмов",
+    description=(
+        "Состояние фоновой векторизации в этом процессе (`idle` — не "
+        "запускалась с момента старта сервиса) и прогресс из БД: сколько "
+        "фильмов уже имеют вектор."
     ),
-) -> MessageResponse:
-    movie_vectors_generation_service.create_vectorized_representation()
-    return MessageResponse(message="Movies vectors saved successfully")
+    response_model=VectorizationStatusDTO,
+)
+@inject
+def get_vectorization_status(
+    vectorization_job: VectorizationJob = Depends(Provide[Container.vectorization_job]),
+) -> VectorizationStatusDTO:
+    return vectorization_job.status()
 
 
 @router.delete(
@@ -70,13 +96,16 @@ def update_movies_vectors(
         "каскадно удаляются все отзывы на них."
     ),
     response_model=MessageResponse,
+    responses={409: _RUNNING_CONFLICT},
 )
 @inject
 def delete_movies(
     movies_save_service: MoviesSaveService = Depends(
         Provide[Container.movies_save_service]
     ),
+    vectorization_job: VectorizationJob = Depends(Provide[Container.vectorization_job]),
 ) -> MessageResponse:
+    vectorization_job.ensure_not_running()
     movies_save_service.delete_movies()
     return MessageResponse(message="Movies deleted successfully")
 
@@ -86,13 +115,16 @@ def delete_movies(
     summary="Удалить все векторные представления",
     description="Очищает таблицу эмбеддингов, не затрагивая сами фильмы.",
     response_model=MessageResponse,
+    responses={409: _RUNNING_CONFLICT},
 )
 @inject
 def delete_movie_vectors(
     movie_vectors_generation_service: MovieVectorsGenerationService = Depends(
         Provide[Container.movie_vectors_generation_service]
     ),
+    vectorization_job: VectorizationJob = Depends(Provide[Container.vectorization_job]),
 ) -> MessageResponse:
+    vectorization_job.ensure_not_running()
     movie_vectors_generation_service.delete_movies_vectors()
     return MessageResponse(message="Movies vectors deleted successfully")
 

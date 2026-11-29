@@ -1,9 +1,19 @@
+import threading
 import time
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from dependency_injector import providers
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
+
+from apps.dependencies import Container
+from apps.movies.infra.persistence.database.movie_vector.movie_vector import (
+    VECTOR_DIMENSIONS,
+)
+from apps.tests.fakes import KeywordVectorizer
+from apps.tests.integration_tests.conftest import KEYWORDS, vectorize
 
 pytestmark = pytest.mark.integration
 
@@ -109,7 +119,7 @@ def test_find_by_name_rejects_limit_out_of_range(client: TestClient) -> None:
 
 def test_search_by_description_orders_by_relevance(client: TestClient) -> None:
     client.post("/update-movies")
-    client.post("/update-movies-vectors")
+    vectorize(client)
 
     titles = _search(client, "ship")
 
@@ -122,7 +132,7 @@ def test_search_limit_and_text_with_slash_and_question_mark(
     client: TestClient,
 ) -> None:
     client.post("/update-movies")
-    client.post("/update-movies-vectors")
+    vectorize(client)
 
     assert _search(client, "ship", limit=1) == ["The Navigator"]
     # Would break a path parameter: "/" splits the path, "?" starts the query.
@@ -140,7 +150,7 @@ def test_search_validates_query(client: TestClient) -> None:
 
 def test_deprecated_description_paths_still_work(client: TestClient) -> None:
     client.post("/update-movies")
-    client.post("/update-movies-vectors")
+    vectorize(client)
 
     for path in ("/movies/by_description/ship", "/movies/by_desription/ship"):
         response = client.get(path)
@@ -152,7 +162,7 @@ def test_update_vectors_rerun_only_fills_missing(
     client: TestClient, database_url: str
 ) -> None:
     client.post("/update-movies")
-    client.post("/update-movies-vectors")
+    vectorize(client)
     engine = create_engine(database_url)
     with engine.begin() as connection:
         connection.execute(
@@ -163,15 +173,15 @@ def test_update_vectors_rerun_only_fills_missing(
         )
     engine.dispose()
 
-    response = client.post("/update-movies-vectors")
+    status = vectorize(client)
 
-    assert response.status_code == 200
+    assert status["vectorizedMovies"] == status["totalMovies"] == 4
     assert _count(database_url, "movie_vector") == 4
 
 
 def test_old_misspelled_search_path_still_works(client: TestClient) -> None:
     client.post("/update-movies")
-    client.post("/update-movies-vectors")
+    vectorize(client)
 
     response = client.get("/movies/by_desription/space")
 
@@ -183,7 +193,7 @@ def test_delete_movies_cascades_to_vectors_and_reviews(
     client: TestClient, database_url: str
 ) -> None:
     client.post("/update-movies")
-    client.post("/update-movies-vectors")
+    vectorize(client)
     user_id = client.post(
         "/user",
         json={"name": "H", "surname": "P", "userName": "harry", "email": "h@x.io"},
@@ -198,3 +208,55 @@ def test_delete_movies_cascades_to_vectors_and_reviews(
 
     assert _count(database_url, "movie_vector") == 0
     assert _count(database_url, "reviews") == 0
+
+
+class GatedVectorizer(KeywordVectorizer):
+    """Blocks document embedding until the test opens the gate."""
+
+    def __init__(self) -> None:
+        super().__init__(KEYWORDS, dimensions=VECTOR_DIMENSIONS)
+        self.gate = threading.Event()
+
+    def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
+        assert self.gate.wait(10), "test did not open the gate"
+        return super().embed_documents(texts)
+
+
+@pytest.fixture
+def gated_vectorizer(app_container: Container) -> Iterator[GatedVectorizer]:
+    vectorizer = GatedVectorizer()
+    app_container.vector_representation_service.override(providers.Object(vectorizer))
+    app_container.movie_vectors_generation_service.reset()
+    app_container.vectorization_job.reset()
+    yield vectorizer
+    vectorizer.gate.set()
+    app_container.vectorization_job().stop(timeout=10)
+    app_container.vector_representation_service.reset_last_overriding()
+    app_container.movie_vectors_generation_service.reset()
+    app_container.vectorization_job.reset()
+
+
+def test_vectorization_runs_in_background_and_blocks_deletes(
+    client: TestClient, gated_vectorizer: GatedVectorizer
+) -> None:
+    client.post("/update-movies")
+
+    response = client.post("/update-movies-vectors")
+
+    # Answered right away while the work is still blocked.
+    assert response.status_code == 202
+    assert response.json()["state"] == "running"
+    assert response.json()["totalMovies"] == 4
+    assert client.post("/update-movies-vectors").json()["state"] == "running"
+    assert client.delete("/movies-vectors").status_code == 409
+    assert client.delete("/movies").status_code == 409
+
+    gated_vectorizer.gate.set()
+    deadline = time.monotonic() + 10
+    while (status := client.get("/movies-vectors/status").json())["state"] == "running":
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+
+    assert status["state"] == "succeeded"
+    assert status["vectorizedMovies"] == 4
+    assert client.delete("/movies-vectors").status_code == 200

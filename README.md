@@ -19,7 +19,8 @@ FastAPI-сервис для поиска фильмов по названию и
 ## Как работает поиск по описанию
 
 1. `POST /update-movies` читает CSV с датасетом и сохраняет фильмы в таблицу `movie`.
-2. `POST /update-movies-vectors` считает эмбеддинг сюжета каждого фильма моделью
+2. `POST /update-movies-vectors` (в фоне) или `python -m apps.cli vectorize` считает
+   эмбеддинг сюжета каждого фильма моделью
    EmbeddingGemma (первые 512 токенов сюжета, префикс документа
    `title: none | text: `) и сохраняет его в `movie_vector.vector` (`vector(768)`).
 3. `GET /movies/search?q=...` считает эмбеддинг запроса (префикс
@@ -167,6 +168,17 @@ uv run uvicorn apps.main:app --reload
 
 - Swagger: http://localhost:8000/docs (кастомный — http://localhost:8000/ui)
 - Первичное наполнение: `POST /update-movies`, затем `POST /update-movies-vectors`.
+  Векторизация идёт в фоне (ответ 202 сразу), ход — `GET /movies-vectors/status`.
+  Пока она идёт, `DELETE /movies` и `DELETE /movies-vectors` отвечают 409. При
+  остановке сервиса посчитанные пачки сохраняются, следующий запуск продолжит.
+- То же без HTTP, с прогрессом в консоли (удобно для первого полного расчёта):
+
+  ```bash
+  uv run python -m apps.cli load-movies
+  uv run python -m apps.cli vectorize      # Ctrl+C — можно продолжить позже
+  # в Docker:
+  docker compose run --rm api python -m apps.cli vectorize
+  ```
 - После смены модели эмбеддингов (или её параметров в
   `apps/movies/infra/embeddings/fastembed_vectorizer.py`) вектора нужно пересчитать:
   `DELETE /movies-vectors`, затем `POST /update-movies-vectors`. Смешивать вектора
@@ -187,9 +199,10 @@ uv run uvicorn apps.main:app --reload
 | Метод | Путь | Описание |
 |-------|------|----------|
 | POST | `/update-movies` | Загрузить фильмы из CSV в БД (один раз; если каталог уже загружен — 409) |
-| POST | `/update-movies-vectors` | Сгенерировать эмбеддинги для фильмов без них (повторный запуск безопасен и продолжает прерванный; весь каталог — ~1–1.5 ч на CPU, ~2 GB памяти) |
-| DELETE | `/movies` | Удалить все фильмы (каскадно удаляет отзывы) |
-| DELETE | `/movies-vectors` | Удалить все эмбеддинги |
+| POST | `/update-movies-vectors` | Запустить в фоне расчёт эмбеддингов для фильмов без них, 202 + статус (если уже идёт — просто статус; прерванный запуск продолжается; весь каталог — ~1–1.5 ч на CPU, ~2 GB памяти) |
+| GET | `/movies-vectors/status` | Статус векторизации: `idle`/`running`/`succeeded`/`failed`/`stopped`, прогресс `vectorizedMovies`/`totalMovies` |
+| DELETE | `/movies` | Удалить все фильмы (каскадно удаляет отзывы); 409, пока идёт векторизация |
+| DELETE | `/movies-vectors` | Удалить все эмбеддинги; 409, пока идёт векторизация |
 | GET | `/movies/by_name/{name}?limit=` | Поиск по подстроке в названии (без учёта регистра, trigram-индекс): сначала точное совпадение, затем по началу названия; `limit` 1–200, по умолчанию 50 |
 | GET | `/movies/search?q=&limit=` | Семантический поиск по описанию (RU/EN), `limit` фильмов по релевантности (1–50, по умолчанию 10). Старые пути `/movies/by_description/{description}` и `/movies/by_desription/…` — deprecated |
 | POST | `/user` | Создать пользователя (`userName` уникален), возвращает `userId` |

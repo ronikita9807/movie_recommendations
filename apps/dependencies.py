@@ -8,6 +8,7 @@ from apps.movies.core.service.movies_save_service import MoviesSaveService
 from apps.movies.core.service.search_movie_by_description_service import (
     SearchMovieByDescriptionService,
 )
+from apps.movies.core.service.vectorization_job import VectorizationJob
 from apps.movies.infra.embeddings.fastembed_vectorizer import (
     create_fastembed_vectorizer,
 )
@@ -101,6 +102,12 @@ class Container(containers.DeclarativeContainer):
         movie_vectors_repo=movie_vectors_repo,
         vector_representation_service=vector_representation_service,
         transactions=db,
+    )
+    # One per process: holds the background thread and its state.
+    vectorization_job = providers.ThreadSafeSingleton(
+        VectorizationJob,
+        generation_service_factory=movie_vectors_generation_service.provider,
+        movie_vectors_query_service=movie_vectors_query_service,
     )
     search_movie_by_description_service = providers.Singleton(
         SearchMovieByDescriptionService,

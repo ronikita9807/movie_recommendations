@@ -22,6 +22,10 @@ container = Container()
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     yield
+    # A running vectorization stops after its current batch; already saved
+    # batches are kept and the next run continues from there. Do not wait for
+    # long: the thread is a daemon and the batch in progress is simply redone.
+    container.vectorization_job().stop(timeout=5)
     container.db().dispose()
 
 
