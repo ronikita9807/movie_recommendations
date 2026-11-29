@@ -17,7 +17,7 @@ def custom_swagger_ui() -> HTMLResponse:
 
 # Liveness probe for Docker healthchecks and deploy smoke tests: public and kept
 # out of the OpenAPI schema (every documented operation requires the API key).
-# It does not touch the database or the word2vec model on purpose.
+# It does not touch the database or the embedding model on purpose.
 @router.get("/health", include_in_schema=False)
 def health() -> HealthResponse:
     return HealthResponse(status="ok")

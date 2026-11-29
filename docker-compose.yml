@@ -52,6 +52,20 @@ services:
       API_KEY: ${API_KEY:-}
     ports:
       - "${API_PORT:-8000}:8000"
+    # Healthy once uvicorn answers /health: `docker compose up --wait` and
+    # dependent services wait for the API itself, not just for the container.
+    # The slim image has no curl, so the probe is a Python one-liner.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+      retries: 3
     volumes:
       - ./apps/movies/core/service/data:/data:ro
       - models_cache:/models
