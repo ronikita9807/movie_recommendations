@@ -1,7 +1,8 @@
 # Local stack: Postgres + pgvector, one-off migrations, API.
 #   cp .env.example .env    # for running the app outside Docker
 #   docker compose up --build
-# Data files (CSV + word2vec, see README) are mounted from the host, not baked into the image.
+# The dataset (CSV, see README) is mounted from the host and the embedding model is
+# downloaded into a volume on first use; neither is baked into the image.
 
 x-app: &app
   build:
@@ -14,9 +15,10 @@ x-app: &app
 
 services:
   db:
-    # Same PostgreSQL major (15) as before, plus the pgvector extension the
-    # migrations require; the existing data volume stays compatible.
-    image: pgvector/pgvector:pg15
+    # PostgreSQL 17 + pgvector. Data directories are not compatible across major
+    # versions, so PG17 uses its own volume; to move data from the old PG15
+    # volume (postgres_data) run scripts/upgrade_postgres_15_to_17.sh.
+    image: pgvector/pgvector:pg17
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: password
@@ -24,7 +26,7 @@ services:
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data_pg17:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d pet_project_db"]
       interval: 2s
@@ -40,13 +42,23 @@ services:
 
   api:
     <<: *app
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:password@db:5432/pet_project_db
+      MOVIES_DATA_DIR: /data
+      # The embedding model is downloaded here on first use (~1.2 GB) and kept
+      # across container restarts and image rebuilds.
+      MODELS_CACHE_DIR: /models
+      # Taken from the shell or .env; the API refuses to start without it.
+      API_KEY: ${API_KEY:-}
     ports:
       - "${API_PORT:-8000}:8000"
     volumes:
       - ./apps/movies/core/service/data:/data:ro
+      - models_cache:/models
     depends_on:
       migrate:
         condition: service_completed_successfully
 
 volumes:
-  postgres_data:
+  postgres_data_pg17:
+  models_cache:

@@ -44,7 +44,11 @@ def test_create_vectors_writes_each_batch_in_own_transaction() -> None:
 
     service.create_vectorized_representation()
 
-    assert [len(batch) for batch in vectors_repo.saved_batches] == [100, 100, 50]
+    assert [len(batch) for batch in vectors_repo.saved_batches] == [
+        BATCH_SIZE,
+        BATCH_SIZE,
+        50,
+    ]
     assert transactions.started == transactions.committed == 3
     saved_ids = [v.movie_id for batch in vectors_repo.saved_batches for v in batch]
     assert saved_ids == [movie.movie_id for movie in movies]

@@ -1,6 +1,6 @@
 from apps.reviews.core.domain.review import Review
-from apps.reviews.core.ports.comands.review import ReviewPublicCommand
-from apps.reviews.core.ports.comands.review_delete_command import (
+from apps.reviews.core.ports.commands.review import ReviewPublicCommand
+from apps.reviews.core.ports.commands.review_delete_command import (
     ReviewDeletePublicCommand,
 )
 from apps.reviews.core.ports.requires.reviews_repo import ReviewsRepository

@@ -1,6 +1,6 @@
 """In-memory fakes implementing the ports, for service tests without a DB."""
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from uuid import UUID
 
@@ -29,7 +29,7 @@ class FakeTransactionManager:
 
 
 class KeywordVectorizer:
-    """Deterministic stand-in for word2vec: one dimension per known keyword.
+    """Deterministic stand-in for the embedding model: one dimension per keyword.
 
     A constant component keeps every vector non-zero (cosine distance to a zero
     vector is undefined).
@@ -39,7 +39,13 @@ class KeywordVectorizer:
         self._keywords = keywords
         self._dimensions = dimensions
 
-    def get_representation(self, text: str) -> list[float]:
+    def embed_query(self, text: str) -> list[float]:
+        return self._vectorize(text)
+
+    def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
+        return [self._vectorize(text) for text in texts]
+
+    def _vectorize(self, text: str) -> list[float]:
         vector = [0.0] * self._dimensions
         words = text.lower().split()
         for index, keyword in enumerate(self._keywords):
@@ -62,12 +68,6 @@ class InMemoryMoviesRepository:
         self._transactions = transactions
         self.movies: dict[UUID, Movie] = {}
 
-    def get_by_id(self, movie_id: UUID) -> Movie | None:
-        return self.movies.get(movie_id)
-
-    def get_all_movies(self, batch_size: int) -> Iterable[Movie]:
-        return list(self.movies.values())
-
     def has_any(self) -> bool:
         return bool(self.movies)
 
@@ -83,17 +83,6 @@ class InMemoryMovieVectorsRepository:
     def __init__(self, transactions: FakeTransactionManager) -> None:
         self._transactions = transactions
         self.saved_batches: list[list[MovieVector]] = []
-
-    def get_by_id(self, movie_id: UUID) -> MovieVector | None:
-        return next(
-            (
-                v
-                for batch in self.saved_batches
-                for v in batch
-                if v.movie_id == movie_id
-            ),
-            None,
-        )
 
     def save(self, movie_vectors: list[MovieVector]) -> None:
         assert self._transactions.active, "save() must run inside a transaction"

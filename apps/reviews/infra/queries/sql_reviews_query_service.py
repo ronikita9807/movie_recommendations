@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
@@ -11,6 +13,16 @@ from apps.users.infra.persistence.database.user.user import UserRow
 class PostgreSQLReviewsQueryService(ReviewsQueryService):
     def __init__(self, session_manager: DatabaseSessionManager) -> None:
         self._db = session_manager
+
+    def get(self, user_id: UUID, movie_id: UUID) -> ReviewDTO | None:
+        stmt = (
+            select(ReviewRow)
+            .where(ReviewRow.user_id == user_id, ReviewRow.movie_id == movie_id)
+            .options(joinedload(ReviewRow.user), joinedload(ReviewRow.movie))
+        )
+        with self._db.transaction():
+            row = self._db.session.execute(stmt).scalar_one_or_none()
+            return self._deserialize_review(row) if row else None
 
     def find_by_user_name(self, name: str) -> list[ReviewDTO]:
         stmt = (

@@ -102,3 +102,32 @@ def test_delete_review_then_again_returns_204_then_404(
     second = client.request("DELETE", "/review", json=ids)
 
     assert (first.status_code, second.status_code) == (204, 404)
+
+
+def test_get_user_by_id_and_by_name(client: TestClient) -> None:
+    user_id = client.post("/user", json=USER).json()["userId"]
+    client.post("/user", json={**USER, "userName": "hermione"})
+
+    by_id = client.get(f"/users/{user_id}")
+    by_name = client.get("/users", params={"name": "HAR"})
+
+    assert by_id.status_code == 200
+    assert by_id.json() == {**USER, "userId": user_id}
+    assert [u["userName"] for u in by_name.json()] == ["harry"]
+
+
+def test_get_user_missing_returns_404(client: TestClient) -> None:
+    assert client.get(f"/users/{uuid4()}").status_code == 404
+
+
+def test_get_review_existing_and_missing(
+    client: TestClient, ids: dict[str, str]
+) -> None:
+    client.post("/review", json=_review(ids))
+
+    found = client.get("/review", params=ids)
+    missing = client.get("/review", params={**ids, "movieId": str(uuid4())})
+
+    assert found.status_code == 200
+    assert found.json()["movieName"] == "Titanic"
+    assert missing.status_code == 404

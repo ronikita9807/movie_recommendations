@@ -8,8 +8,8 @@ from apps.movies.core.service.movies_save_service import MoviesSaveService
 from apps.movies.core.service.search_movie_by_description_service import (
     SearchMovieByDescriptionService,
 )
-from apps.movies.core.service.vector_representation_service import (
-    VectorRepresentationService,
+from apps.movies.infra.embeddings.fastembed_vectorizer import (
+    create_fastembed_vectorizer,
 )
 from apps.movies.infra.persistence.database.movie.sql_movies_repo import (
     PostgreSQLMoviesRepository,
@@ -36,6 +36,9 @@ from apps.users.core.service.users_creation_service import UsersCreationService
 from apps.users.infra.persistence.database.user.sql_users_repo import (
     PostgreSQLUsersRepository,
 )
+from apps.users.infra.queries.sql_users_query_service import (
+    PostgreSQLUsersQueryService,
+)
 
 
 class Container(containers.DeclarativeContainer):
@@ -50,7 +53,7 @@ class Container(containers.DeclarativeContainer):
     # Provider choice:
     # - ThreadSafeSingleton for objects created lazily on the first request:
     #   endpoints run in a threadpool, and two concurrent first requests must
-    #   not build two engines or load the 3.4 GB word2vec model twice.
+    #   not build two engines or load the embedding model twice.
     # - Singleton for stateless repositories/services: they hold no session,
     #   the per-request session comes from DatabaseSessionManager.
     settings = providers.Singleton(get_settings)
@@ -72,6 +75,9 @@ class Container(containers.DeclarativeContainer):
     movies_query_service = providers.Singleton(
         PostgreSQLMoviesQueryService, session_manager=db
     )
+    users_query_service = providers.Singleton(
+        PostgreSQLUsersQueryService, session_manager=db
+    )
     reviews_query_service = providers.Singleton(
         PostgreSQLReviewsQueryService, session_manager=db
     )
@@ -80,7 +86,7 @@ class Container(containers.DeclarativeContainer):
         MoviesDataService, csv_path=settings.provided.movies_csv_path
     )
     vector_representation_service = providers.ThreadSafeSingleton(
-        VectorRepresentationService, word2vec_path=settings.provided.word2vec_path
+        create_fastembed_vectorizer, cache_dir=settings.provided.models_cache_dir
     )
 
     movies_save_service = providers.Singleton(
