@@ -107,7 +107,7 @@ class StaticMoviesQueryService:
     def get_movies_without_vectors(self) -> list[MovieShortDTO]:
         return self._without_vectors
 
-    def find_by_name(self, name: str) -> list[MovieDTO]:
+    def find_by_name(self, name: str, limit: int) -> list[MovieDTO]:
         return []
 
 

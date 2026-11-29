@@ -190,7 +190,7 @@ uv run uvicorn apps.main:app --reload
 | POST | `/update-movies-vectors` | Сгенерировать эмбеддинги для фильмов без них (повторный запуск безопасен и продолжает прерванный; весь каталог — ~1–1.5 ч на CPU, ~2 GB памяти) |
 | DELETE | `/movies` | Удалить все фильмы (каскадно удаляет отзывы) |
 | DELETE | `/movies-vectors` | Удалить все эмбеддинги |
-| GET | `/movies/by_name/{name}` | Поиск по подстроке в названии |
+| GET | `/movies/by_name/{name}?limit=` | Поиск по подстроке в названии (без учёта регистра, trigram-индекс): сначала точное совпадение, затем по началу названия; `limit` 1–200, по умолчанию 50 |
 | GET | `/movies/by_description/{description}` | Семантический поиск по описанию, 10 фильмов по релевантности (старый путь `/movies/by_desription/…` — deprecated) |
 | POST | `/user` | Создать пользователя (`userName` уникален), возвращает `userId` |
 | GET | `/users/{userId}` | Пользователь по id |

@@ -1,5 +1,5 @@
 from dependency_injector.wiring import Provide, inject
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, Path, Query
 
 from apps.dependencies import Container
 from apps.movies.core.ports.dto.movie import MovieDTO
@@ -99,7 +99,9 @@ def delete_movie_vectors(
     "/movies/by_name/{name}",
     summary="Поиск фильмов по названию",
     description=(
-        "Ищет фильмы по подстроке `name` в названии без учёта регистра. "
+        "Ищет фильмы по подстроке `name` в названии без учёта регистра "
+        "(`%` и `_` ищутся как обычные символы). Сначала точное совпадение, "
+        "затем названия, начинающиеся с `name`, остальные — по алфавиту. "
         "Пример запроса: `/movies/by_name/Harry Potter`."
     ),
     response_model=list[MovieDTO],
@@ -112,11 +114,12 @@ def find_by_name(
         description="Часть или полное название фильма",
         examples=["Harry Potter"],
     ),
+    limit: int = Query(50, ge=1, le=200, description="Сколько фильмов вернуть"),
     movies_query_service: MoviesQueryService = Depends(
         Provide[Container.movies_query_service]
     ),
 ) -> list[MovieDTO]:
-    return movies_query_service.find_by_name(name=name)
+    return movies_query_service.find_by_name(name=name, limit=limit)
 
 
 @inject

@@ -73,6 +73,40 @@ def test_find_by_name_returns_camel_case_movie_with_id(client: TestClient) -> No
     assert {"movieId", "releaseYear", "wikiPage"} <= movie.keys()
 
 
+def _titles_by_name(client: TestClient, name: str, **params: int) -> list[str]:
+    response = client.get(f"/movies/by_name/{name}", params=params)
+    assert response.status_code == 200
+    return [movie["title"] for movie in response.json()]
+
+
+def test_find_by_name_orders_exact_then_prefix_then_alphabetical(
+    client: TestClient,
+) -> None:
+    client.post("/update-movies")
+
+    # Titles with "a": Alien starts with it, the rest are alphabetical.
+    assert _titles_by_name(client, "A") == [
+        "Alien",
+        "Casablanca",
+        "The Navigator",
+        "Titanic",
+    ]
+    assert _titles_by_name(client, "a", limit=2) == ["Alien", "Casablanca"]
+
+
+def test_find_by_name_treats_like_wildcards_literally(client: TestClient) -> None:
+    client.post("/update-movies")
+
+    # Unescaped, "_" matches any character and "%" anything: every movie.
+    assert _titles_by_name(client, "_") == []
+    assert _titles_by_name(client, "%25") == []  # URL-encoded "%"
+
+
+def test_find_by_name_rejects_limit_out_of_range(client: TestClient) -> None:
+    assert client.get("/movies/by_name/a", params={"limit": 0}).status_code == 422
+    assert client.get("/movies/by_name/a", params={"limit": 201}).status_code == 422
+
+
 def test_search_by_description_orders_by_relevance(client: TestClient) -> None:
     client.post("/update-movies")
     client.post("/update-movies-vectors")

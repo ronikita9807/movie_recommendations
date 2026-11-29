@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from apps.movies.core.ports.dto.movie import MovieDTO, MovieShortDTO
 from apps.movies.core.ports.queries.movies_query_service import MoviesQueryService
@@ -8,6 +8,7 @@ from apps.movies.infra.persistence.database.movie.movie import MovieRow
 from apps.movies.infra.persistence.database.movie_vector.movie_vector import (
     MovieVectorRow,
 )
+from apps.shared.infra.persistence.database.like import LIKE_ESCAPE, contains_pattern
 from apps.shared.infra.persistence.database.session import DatabaseSessionManager
 
 
@@ -36,9 +37,22 @@ class PostgreSQLMoviesQueryService(MoviesQueryService):
                 for row in rows
             ]
 
-    def find_by_name(self, name: str) -> list[MovieDTO]:
-        pattern = f"%{name}%"
-        stmt = select(MovieRow).where(MovieRow.title.ilike(pattern))
+    def find_by_name(self, name: str, limit: int) -> list[MovieDTO]:
+        # ILIKE on the column itself (not lower(title)) so that the trigram
+        # index ix_movie_title_trgm is used.
+        title = func.lower(MovieRow.title)
+        query = name.lower()
+        stmt = (
+            select(MovieRow)
+            .where(MovieRow.title.ilike(contains_pattern(name), escape=LIKE_ESCAPE))
+            .order_by(
+                (title == query).desc(),
+                func.starts_with(title, query).desc(),
+                MovieRow.title,
+                MovieRow.release_year,
+            )
+            .limit(limit)
+        )
         with self._db.transaction():
             rows = self._db.session.execute(stmt).scalars().all()
             return [self._deserialize_movie(row) for row in rows]
