@@ -16,8 +16,9 @@ build ─┬─ test  (pytest в образе) ──┼─ deploy (только
 - **smoke** — `deploy/compose.prod.yml` с этим образом: миграции, `/health`, 401 без
   ключа, запрос с ключом;
 - **deploy** — на сервер едет тот же образ **по digest**: `deploy/deploy.sh` делает
-  pull → миграции → пересоздание `api` → ждёт `/health` → прогревает модель.
-  Если новый `api` не поднялся — возвращает предыдущий образ (простой — секунды);
+  pull → миграции → пересоздание `api` → ждёт `/health` → пересоздание `bot` →
+  прогревает модель. Если новый `api` не поднялся — возвращает предыдущий образ
+  (`api` и `bot`; простой — секунды);
 - **promote** — `:latest` переставляется на задеплоенный digest.
 
 Миграции применяются, пока работает старая версия, и при откате не откатываются —
@@ -116,7 +117,7 @@ scp apps/movies/core/service/data/movies_dataset.csv deploy@<IP>:/opt/movies/dat
 
 # на сервере (deploy@)
 chmod 600 /opt/movies/.env
-nano /opt/movies/.env    # POSTGRES_PASSWORD и API_KEY: python3 -c "import secrets; print(secrets.token_hex(32))"
+nano /opt/movies/.env    # POSTGRES_PASSWORD, API_KEY и TELEGRAM_BOT_TOKEN (от @BotFather); значения: python3 -c "import secrets; print(secrets.token_hex(32))"
 ```
 
 ## 5. Первый деплой

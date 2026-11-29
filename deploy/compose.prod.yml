@@ -1,4 +1,5 @@
-# Production stack on the server: Postgres + pgvector, one-off migrations, API.
+# Production stack on the server: Postgres + pgvector, one-off migrations, API,
+# Telegram bot.
 # The deploy workflow copies this file to /opt/movies/compose.yaml on the server,
 # next to /opt/movies/.env (secrets, see deploy/.env.prod.example) and
 # /opt/movies/data (movies_dataset.csv). See deploy/README.md.
@@ -79,6 +80,20 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+
+  bot:
+    <<: *app
+    restart: unless-stopped
+    # Long polling: exactly one instance per token may run (Telegram returns 409
+    # to a second one). Updates sent while it restarts are kept by Telegram.
+    command: ["python", "-m", "apps.bot"]
+    environment:
+      API_BASE_URL: http://api:8000
+      API_KEY: ${API_KEY:?set API_KEY in .env}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?set TELEGRAM_BOT_TOKEN in .env}
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   postgres_data:

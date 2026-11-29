@@ -38,9 +38,29 @@ class Settings(DatabaseSettings):
 # pyright does not model that and expects them as constructor arguments.
 
 
+class BotSettings(BaseSettings):
+    """Telegram bot settings; the bot talks to the API over HTTP and does not
+    need the database."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # From @BotFather. Required.
+    telegram_bot_token: SecretStr
+    # Inside Docker Compose: http://api:8000
+    api_base_url: str = "http://localhost:8000"
+    # Same key the API checks in X-API-Key.
+    api_key: Annotated[SecretStr, Field(min_length=16)]
+    # Who to ask for access; shown to users without an invite.
+    admin_contact: str = "@ronikita"
+
+
 def get_settings() -> Settings:
     return Settings()  # pyright: ignore[reportCallIssue]
 
 
 def get_database_settings() -> DatabaseSettings:
     return DatabaseSettings()  # pyright: ignore[reportCallIssue]
+
+
+def get_bot_settings() -> BotSettings:
+    return BotSettings()  # pyright: ignore[reportCallIssue]

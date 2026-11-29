@@ -133,7 +133,8 @@ jobs:
       - name: Start the production stack with the built image
         working-directory: deploy
         run: |
-          printf 'POSTGRES_PASSWORD=%s\nAPI_KEY=%s\n' smoke-db-password smoke-api-key-0123456789 > .env
+          printf 'POSTGRES_PASSWORD=%s\nAPI_KEY=%s\nTELEGRAM_BOT_TOKEN=%s\n' \
+            smoke-db-password smoke-api-key-0123456789 '0:smoke' > .env
           docker compose up -d --wait --wait-timeout 180 db
           docker compose run --rm migrate
           docker compose up -d --no-deps api
@@ -146,6 +147,11 @@ jobs:
           echo
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/movies/by_name/x)" = 401
           curl -fsS -H 'X-API-Key: smoke-api-key-0123456789' http://127.0.0.1:8000/movies/by_name/x
+      - name: Bot module imports in the runtime image
+        working-directory: deploy
+        # The bot needs a real token to start polling; here only its code and
+        # dependencies (aiogram, httpx) are checked in the exact image.
+        run: docker compose run --rm --no-deps bot python -c "import apps.bot.handlers"
       - name: Logs on failure
         if: failure()
         working-directory: deploy
