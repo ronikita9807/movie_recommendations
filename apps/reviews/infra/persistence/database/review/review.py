@@ -25,7 +25,7 @@ class ReviewRow(Base):
     movie_id: Mapped[UUID] = mapped_column(
         ForeignKey("movie.movie_id", ondelete="CASCADE"),
     )
-    text: Mapped[str]
+    text: Mapped[str | None]
     score: Mapped[int]
 
     user: Mapped[UserRow] = relationship(back_populates="reviews")

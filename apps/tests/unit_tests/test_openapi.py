@@ -11,8 +11,21 @@ from apps.reviews.core.ports.commands.review_delete_command import (
     ReviewDeletePublicCommand,
 )
 from apps.reviews.core.ports.dto.review import ReviewDTO
+from apps.users.core.ports.commands.telegram_account import (
+    TelegramInvitePublicCommand,
+    TelegramLoginPublicCommand,
+)
 from apps.users.core.ports.commands.user import UserPublicCommand
+from apps.users.core.ports.dto.telegram_account import (
+    TelegramAccountDTO,
+    TelegramLoginDTO,
+)
 from apps.users.core.ports.dto.user import UserDTO
+from apps.watchlists.core.ports.commands.watchlist import (
+    RatingPublicCommand,
+    WatchlistStatusPublicCommand,
+)
+from apps.watchlists.core.ports.dto.watchlist import WatchlistItemDTO, WatchlistPageDTO
 
 MODELS_WITH_EXAMPLES: list[type[BaseModel]] = [
     UserPublicCommand,
@@ -22,6 +35,14 @@ MODELS_WITH_EXAMPLES: list[type[BaseModel]] = [
     ReviewDTO,
     UserDTO,
     VectorizationStatusDTO,
+    TelegramInvitePublicCommand,
+    TelegramLoginPublicCommand,
+    TelegramAccountDTO,
+    TelegramLoginDTO,
+    WatchlistStatusPublicCommand,
+    RatingPublicCommand,
+    WatchlistItemDTO,
+    WatchlistPageDTO,
 ]
 
 

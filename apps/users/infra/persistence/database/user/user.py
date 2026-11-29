@@ -13,9 +13,9 @@ class UserRow(Base):
 
     user_id: Mapped[UUID] = mapped_column(primary_key=True)
     name: Mapped[str]
-    surname: Mapped[str]
+    surname: Mapped[str | None]
     user_name: Mapped[str]
-    email: Mapped[str]
+    email: Mapped[str | None]
 
     reviews: Mapped[list[ReviewRow]] = relationship(
         back_populates="user",

@@ -19,3 +19,7 @@ class ObjectExistsException(AppError):
 
 class ConflictError(AppError):
     """Operation conflicts with the current state (HTTP 409)."""
+
+
+class ForbiddenError(AppError):
+    """The caller is known but not allowed to do this (HTTP 403)."""

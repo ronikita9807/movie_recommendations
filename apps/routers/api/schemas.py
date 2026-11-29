@@ -20,3 +20,11 @@ class UserCreatedResponse(MessageResponse):
 
 class ReviewsResponse(BaseModel):
     reviews: list[ReviewDTO]
+
+
+class TelegramInviteCreatedResponse(MessageResponse):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    telegram_account_id: UUID4 = Field(
+        ..., examples=["0b8e9c2a-6f1d-4c3b-9a7e-5d4c3b2a1f0e"]
+    )

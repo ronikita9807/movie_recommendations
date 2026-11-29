@@ -12,5 +12,5 @@ class Review(BaseDomainModel):
     id: UUID4 = Field(default_factory=uuid4, exclude=True)
     user_id: UUID4
     movie_id: UUID4
-    text: str
+    text: str | None = None
     score: ReviewScore
