@@ -25,6 +25,9 @@ class Settings(DatabaseSettings):
     api_key: Annotated[SecretStr, Field(min_length=16)]
     # Directory with movies_dataset.csv
     movies_data_dir: Path = _DEFAULT_DATA_DIR
+    # TMDB "API Read Access Token" for the catalog import (CLI import-tmdb).
+    # Optional: the API itself works without it.
+    tmdb_api_token: SecretStr | None = None
     # Where the embedding model (~1.2 GB) is downloaded on first use; must be
     # writable and persistent, otherwise the model is downloaded again.
     models_cache_dir: Path = _DEFAULT_MODELS_DIR

@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from enum import StrEnum
 from html import escape
 
+from apps.movies.core.domain.movie import TitleKind
 from apps.movies.core.ports.dto.movie import MovieDTO
 from apps.watchlists.core.domain.watchlist_entry import WatchStatus
 from apps.watchlists.core.ports.dto.watchlist import WatchlistItemDTO, WatchlistPageDTO
@@ -37,16 +38,23 @@ COMMANDS: dict[str, str] = {
     "help": "Помощь",
 }
 
+# Required by the TMDB API terms for non-commercial use.
+TMDB_ATTRIBUTION = (
+    'Данные о фильмах и сериалах: <a href="https://www.themoviedb.org">TMDB</a>. '
+    "Бот использует TMDB API, но не одобрен и не сертифицирован TMDB."
+)
+
 HELP = (
     "Я помогаю искать фильмы и вести свой список.\n\n"
-    f"<b>{BUTTON_BY_NAME}</b> — поиск по названию (пока только английские названия).\n"
+    f"<b>{BUTTON_BY_NAME}</b> — поиск по названию, по-русски или по-английски.\n"
     f"<b>{BUTTON_BY_DESCRIPTION}</b> — опиши сюжет своими словами, можно по-русски.\n"
     "Режим запоминается: дальше просто пиши запросы.\n\n"
     f"<b>{BUTTON_MY_LIST}</b> или /list — твой список с оценками.\n"
     "В карточке фильма можно добавить его в список, сменить статус и поставить "
-    "оценку от 1 до 10."
+    "оценку от 1 до 10.\n\n"
+    f"{TMDB_ATTRIBUTION}"
 )
-ASK_NAME = "Введи название фильма (на английском)."
+ASK_NAME = "Введи название фильма или сериала — по-русски или по-английски."
 ASK_DESCRIPTION = "Опиши сюжет или сцену своими словами."
 CHOOSE_MODE = "Как искать?"
 MODE_BUTTONS: dict[SearchMode, str] = {
@@ -56,8 +64,7 @@ MODE_BUTTONS: dict[SearchMode, str] = {
 SEARCHING = "🔎 Ищу…"
 NOTHING_FOUND: dict[SearchMode, str] = {
     SearchMode.NAME: (
-        "Ничего не нашёл по названию. В каталоге пока только английские названия — "
-        "попробуй по-английски или поищи по описанию."
+        "Ничего не нашёл по названию. Попробуй иначе или поищи по описанию."
     ),
     SearchMode.DESCRIPTION: "Ничего не нашёл. Попробуй описать сюжет иначе.",
 }
@@ -85,13 +92,41 @@ def welcome(name: str) -> str:
     )
 
 
-def movie_title(title: str, year: int) -> str:
-    return f"{escape(title)} ({year})"
+def movie_title(
+    title: str,
+    year: int,
+    title_ru: str | None = None,
+    kind: TitleKind = TitleKind.MOVIE,
+) -> str:
+    """`Во все тяжкие (Breaking Bad, 2008) · сериал` or `Titanic (1997)`."""
+    if title_ru and title_ru.casefold() != title.casefold():
+        text = f"{escape(title_ru)} ({escape(title)}, {year})"
+    else:
+        text = f"{escape(title)} ({year})"
+    return text + (" · сериал" if kind is TitleKind.SERIES else "")
+
+
+def _seasons(count: int) -> str:
+    if count % 10 == 1 and count % 100 != 11:
+        word = "сезон"
+    elif count % 10 in (2, 3, 4) and count % 100 not in (12, 13, 14):
+        word = "сезона"
+    else:
+        word = "сезонов"
+    return f"{count} {word}"
+
+
+def _tmdb_url(movie: MovieDTO) -> str | None:
+    if movie.tmdb_id is None:
+        return None
+    path = "tv" if movie.kind is TitleKind.SERIES else "movie"
+    return f"https://www.themoviedb.org/{path}/{movie.tmdb_id}"
 
 
 def search_results(movies: Sequence[MovieDTO], first_number: int) -> str:
     lines = [
-        f"{number}. {movie_title(movie.title, movie.release_year)}"
+        f"{number}. "
+        f"{movie_title(movie.title, movie.release_year, movie.title_ru, movie.kind)}"
         for number, movie in enumerate(movies, start=first_number)
     ]
     return "\n".join(lines)
@@ -107,17 +142,28 @@ def _truncate(text: str, limit: int) -> str:
 def movie_card(
     movie: MovieDTO, item: WatchlistItemDTO | None, note: str | None = None
 ) -> str:
-    lines = [f"<b>{movie_title(movie.title, movie.release_year)}</b>"]
+    title = movie_title(movie.title, movie.release_year, movie.title_ru, movie.kind)
+    lines = [f"<b>{title}</b>"]
+    if movie.seasons_count:
+        lines.append(_seasons(movie.seasons_count))
     details = [
         ("Жанр", movie.genre),
-        ("Режиссёр", movie.director),
+        ("Создатели" if movie.kind is TitleKind.SERIES else "Режиссёр", movie.director),
         ("В ролях", movie.cast),
     ]
     lines += [f"{label}: {escape(value)}" for label, value in details if value]
-    if movie.plot:
-        lines += ["", escape(_truncate(movie.plot, PLOT_LIMIT))]
-    if movie.wiki_page:
-        lines += ["", f'<a href="{escape(movie.wiki_page)}">Википедия</a>']
+    if movie.tmdb_rating:
+        lines.append(f"Рейтинг TMDB: {movie.tmdb_rating:.1f}")
+    description = movie.overview_ru or movie.plot
+    if description:
+        lines += ["", escape(_truncate(description, PLOT_LIMIT))]
+    links = [
+        f'<a href="{escape(url)}">{label}</a>'
+        for label, url in (("Википедия", movie.wiki_page), ("TMDB", _tmdb_url(movie)))
+        if url
+    ]
+    if links:
+        lines += ["", " · ".join(links)]
     if item is not None:
         status = STATUS_LABELS[item.status]
         score = f" · ⭐ {item.my_score}" if item.my_score is not None else ""
@@ -142,7 +188,8 @@ def watchlist_page(
             current = item.status
             lines += ["", f"<b>{STATUS_LABELS[current]}</b>"]
         score = f" ⭐{item.my_score}" if item.my_score is not None else ""
-        lines.append(f"{number}. {movie_title(item.title, item.release_year)}{score}")
+        title = movie_title(item.title, item.release_year, item.title_ru, item.kind)
+        lines.append(f"{number}. {title}{score}")
     last = offset + len(page.items)
     if page.total > len(page.items):
         lines += ["", f"{offset + 1}–{last} из {page.total}"]

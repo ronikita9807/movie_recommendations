@@ -44,7 +44,8 @@ class PostgreSQLMovieVectorsQueryService(MovieVectorsQueryService):
     def get_progress(self) -> VectorizationProgress:
         stmt = text(
             """
-            SELECT (SELECT count(*) FROM movie) AS total,
+            SELECT (SELECT count(*) FROM movie
+                    WHERE plot IS NOT NULL AND plot <> '') AS total,
                    (SELECT count(*) FROM movie_vector) AS vectorized
             """
         )

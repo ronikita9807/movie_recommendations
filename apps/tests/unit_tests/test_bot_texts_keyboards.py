@@ -6,6 +6,7 @@ from aiogram.filters.callback_data import CallbackData
 
 from apps.bot import keyboards, texts
 from apps.bot.keyboards import ListCb, StatusCb, UndoRemoveCb
+from apps.movies.core.domain.movie import TitleKind
 from apps.movies.core.ports.dto.movie import MovieDTO
 from apps.watchlists.core.domain.watchlist_entry import WatchStatus
 from apps.watchlists.core.ports.dto.watchlist import WatchlistItemDTO, WatchlistPageDTO
@@ -16,8 +17,15 @@ NOW = datetime(2026, 11, 30, tzinfo=UTC)
 def _movie(title: str = "Titanic", plot: str = "A ship.") -> MovieDTO:
     return MovieDTO(
         movie_id=uuid4(),
+        kind=TitleKind.MOVIE,
         release_year=1997,
         title=title,
+        title_ru=None,
+        overview_ru=None,
+        tmdb_id=None,
+        imdb_id=None,
+        tmdb_rating=None,
+        seasons_count=None,
         origin="American",
         director="James Cameron",
         cast="Leonardo DiCaprio",
@@ -34,7 +42,9 @@ def _item(
 ) -> WatchlistItemDTO:
     return WatchlistItemDTO(
         movie_id=uuid4(),
+        kind=TitleKind.MOVIE,
         title=title,
+        title_ru=None,
         release_year=1997,
         genre="drama",
         status=status,
@@ -152,3 +162,46 @@ def test_watchlist_keyboard_navigation_only_where_pages_exist() -> None:
     assert ListCb(status=None, page=1).pack() in _callbacks(first)
     assert ListCb(status=None, page=0).pack() in _callbacks(last)
     assert ListCb(status=None, page=2).pack() not in _callbacks(last)
+
+
+@pytest.mark.parametrize(
+    ("title_ru", "kind", "expected"),
+    [
+        (
+            "Во все тяжкие",
+            TitleKind.SERIES,
+            "Во все тяжкие (Breaking Bad, 2008) · сериал",
+        ),
+        ("breaking bad", TitleKind.MOVIE, "Breaking Bad (2008)"),
+        (None, TitleKind.MOVIE, "Breaking Bad (2008)"),
+    ],
+)
+def test_movie_title_russian_first_and_series_mark(
+    title_ru: str | None, kind: TitleKind, expected: str
+) -> None:
+    assert texts.movie_title("Breaking Bad", 2008, title_ru, kind) == expected
+
+
+def test_series_card_shows_seasons_rating_russian_overview_and_tmdb_link() -> None:
+    series = _movie("Breaking Bad", plot="English overview").model_copy(
+        update={
+            "kind": TitleKind.SERIES,
+            "title_ru": "Во все тяжкие",
+            "overview_ru": "Учитель химии",
+            "tmdb_id": 1396,
+            "tmdb_rating": 8.94,
+            "seasons_count": 5,
+            "wiki_page": None,
+        }
+    )
+
+    card = texts.movie_card(series, None)
+
+    assert "5 сезонов" in card and "Рейтинг TMDB: 8.9" in card
+    assert "Создатели: James Cameron" in card
+    assert "Учитель химии" in card and "English overview" not in card
+    assert '<a href="https://www.themoviedb.org/tv/1396">TMDB</a>' in card
+
+
+def test_help_credits_tmdb() -> None:
+    assert "themoviedb.org" in texts.HELP

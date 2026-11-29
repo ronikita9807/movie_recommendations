@@ -145,6 +145,14 @@ Swagger: http://localhost:8000/docs → **Authorize** → `API_KEY` из `/opt/m
 cd /opt/movies && docker compose run --rm api python -m apps.cli load-movies
 ```
 
+Фильмы и сериалы из TMDB (нужен `TMDB_API_TOKEN` в `.env`; ~30 000 тайтлов — порядка
+получаса, повторный запуск обновляет, а не дублирует):
+
+```bash
+cd /opt/movies && docker compose run --rm --no-deps api \
+  python -m apps.cli import-tmdb --movies 20000 --series 10000
+```
+
 Затем в Swagger `POST /update-movies-vectors` — векторизация идёт в фоне внутри `api`
 (та же загруженная модель, отдельный процесс на 4 GB RAM держать не стоит),
 прогресс — `GET /movies-vectors/status`. На CPU сервера это порядка 1–2 ч; прерванный

@@ -2,12 +2,15 @@ from datetime import datetime
 
 from pydantic import UUID4, ConfigDict, JsonValue
 
+from apps.movies.core.domain.movie import TitleKind
 from apps.shared.core.domain.base import BaseDTOModel
 from apps.watchlists.core.domain.watchlist_entry import WatchStatus
 
 _ITEM_EXAMPLE: dict[str, JsonValue] = {
     "movieId": "8a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "kind": "movie",
     "title": "Titanic",
+    "titleRu": "Титаник",
     "releaseYear": 1997,
     "genre": "drama",
     "status": "watched",
@@ -21,9 +24,11 @@ class WatchlistItemDTO(BaseDTOModel):
     model_config = ConfigDict(json_schema_extra={"examples": [_ITEM_EXAMPLE]})
 
     movie_id: UUID4
+    kind: TitleKind
     title: str
+    title_ru: str | None
     release_year: int
-    genre: str
+    genre: str | None
     status: WatchStatus
     added_at: datetime
     updated_at: datetime
