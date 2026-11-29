@@ -19,5 +19,5 @@ class ReviewDTO(BaseDTOModel):
 
     user_name: str
     movie_name: str
-    text: str
+    text: str | None
     score: int

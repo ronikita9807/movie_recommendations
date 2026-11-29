@@ -20,6 +20,6 @@ class UserDTO(BaseDTOModel):
 
     user_id: UUID4
     name: str
-    surname: str
+    surname: str | None
     user_name: str
-    email: str
+    email: str | None

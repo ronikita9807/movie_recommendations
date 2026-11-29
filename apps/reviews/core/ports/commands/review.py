@@ -20,7 +20,7 @@ class ReviewPublicCommand(PublicCommand):
 
     user_id: UUID4
     movie_id: UUID4
-    text: str
+    text: str | None = None
     # Validated here too, so invalid input is rejected with 422 at the API
     # boundary instead of failing later in the domain model.
     score: ReviewScore

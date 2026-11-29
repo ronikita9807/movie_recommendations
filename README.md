@@ -187,7 +187,7 @@ uv run uvicorn apps.main:app --reload
 - Все эндпоинты API требуют заголовок `X-API-Key: <API_KEY>` (иначе 401). Swagger
   (`/docs`, `/ui`) открыт: ключ вводится через кнопку **Authorize**.
 - JSON — camelCase (`userId`, `movieId`, `releaseYear`…). Ошибки: `{"detail": "..."}`,
-  401 — нет или неверный API-ключ, 404 — не найдено, 400 — уже существует,
+  401 — нет или неверный API-ключ, 403 — нет доступа к боту, 404 — не найдено, 400 — уже существует,
   409 — конфликт состояния, 422 — невалидный ввод.
 
 > Модель загружается при первом обращении к поиску по описанию или к векторизации
@@ -205,7 +205,8 @@ uv run uvicorn apps.main:app --reload
 | DELETE | `/movies-vectors` | Удалить все эмбеддинги; 409, пока идёт векторизация |
 | GET | `/movies/by_name/{name}?limit=` | Поиск по подстроке в названии (без учёта регистра, trigram-индекс): сначала точное совпадение, затем по началу названия; `limit` 1–200, по умолчанию 50 |
 | GET | `/movies/search?q=&limit=` | Семантический поиск по описанию (RU/EN), `limit` фильмов по релевантности (1–50, по умолчанию 10). Старые пути `/movies/by_description/{description}` и `/movies/by_desription/…` — deprecated |
-| POST | `/user` | Создать пользователя (`userName` уникален), возвращает `userId` |
+| GET | `/movies/{movieId}` | Фильм по id |
+| POST | `/user` | Создать пользователя (`userName` уникален, `surname` и `email` необязательны), возвращает `userId` |
 | GET | `/users/{userId}` | Пользователь по id |
 | GET | `/users?name=` | Поиск пользователей по подстроке `userName` |
 | DELETE | `/users` | Удалить всех пользователей |
@@ -215,6 +216,15 @@ uv run uvicorn apps.main:app --reload
 | DELETE | `/review` | Удалить отзыв пользователя к фильму |
 | GET | `/reviews/by_user_name/{name}` | Отзывы пользователя |
 | DELETE | `/reviews` | Удалить все отзывы |
+| GET | `/users/{userId}/watchlist?status=&limit=&offset=` | Список фильмов пользователя: «смотрю» → «хочу» → «посмотрел», с `myScore`; `total` для листания |
+| GET | `/users/{userId}/watchlist/{movieId}` | Фильм в списке (статус, оценка) |
+| PUT | `/users/{userId}/watchlist/{movieId}` | Добавить в список или сменить статус: `planned` / `watching` / `watched` |
+| DELETE | `/users/{userId}/watchlist/{movieId}` | Убрать из списка (оценка сохраняется) |
+| PUT | `/users/{userId}/ratings/{movieId}` | Оценка 1–10 (текст необязателен), фильм отмечается «посмотрел» |
+| POST | `/telegram-accounts` | Выдать доступ к боту по Telegram-нику (приглашение), 201 |
+| GET | `/telegram-accounts` | Приглашения и привязанные Telegram-аккаунты |
+| DELETE | `/telegram-accounts/{telegramAccountId}` | Отозвать доступ; если по нему заходили — удаляется пользователь со списком и оценками |
+| POST | `/telegram/login` | Вход из бота на `/start`: по `telegramId`, при первом входе — по приглашению; без доступа 403 |
 
 ## Качество кода
 

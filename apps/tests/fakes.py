@@ -8,7 +8,14 @@ from apps.movies.core.domain.movie import Movie
 from apps.movies.core.domain.movie_vector import MovieVector
 from apps.movies.core.ports.dto.movie import MovieDTO, MovieShortDTO
 from apps.reviews.core.domain.review import Review
-from apps.shared.core.exceptions import NotFoundError
+from apps.shared.core.exceptions import (
+    ConflictError,
+    NotFoundError,
+    ObjectExistsException,
+)
+from apps.users.core.domain.telegram_account import TelegramAccount
+from apps.users.core.domain.user import User
+from apps.watchlists.core.domain.watchlist_entry import WatchlistEntry
 
 
 class FakeTransactionManager:
@@ -136,3 +143,108 @@ class InMemoryReviewsRepository:
 
     def delete(self) -> None:
         self.reviews.clear()
+
+
+class InMemoryUsersRepository:
+    def __init__(self, transactions: FakeTransactionManager) -> None:
+        self._transactions = transactions
+        self.users: dict[UUID, User] = {}
+        # Simulates ON DELETE CASCADE from users to Telegram accounts.
+        self.on_delete: list[InMemoryTelegramAccountsRepository] = []
+
+    def save(self, user: User) -> None:
+        assert self._transactions.active, "save() must run inside a transaction"
+        if self.user_name_taken(user.user_name):
+            raise ObjectExistsException("User already exists in database")
+        self.users[user.user_id] = user
+
+    def get(self, user_id: UUID) -> User | None:
+        return self.users.get(user_id)
+
+    def user_name_taken(self, user_name: str) -> bool:
+        return any(user.user_name == user_name for user in self.users.values())
+
+    def delete_one(self, user_id: UUID) -> bool:
+        assert self._transactions.active, "delete_one() must run inside a transaction"
+        for accounts in self.on_delete:
+            accounts.accounts = {
+                key: account
+                for key, account in accounts.accounts.items()
+                if account.user_id != user_id
+            }
+        return self.users.pop(user_id, None) is not None
+
+    def delete(self) -> None:
+        self.users.clear()
+
+
+class InMemoryTelegramAccountsRepository:
+    def __init__(self, transactions: FakeTransactionManager) -> None:
+        self._transactions = transactions
+        self.accounts: dict[UUID, TelegramAccount] = {}
+
+    def add(self, account: TelegramAccount) -> None:
+        assert self._transactions.active, "add() must run inside a transaction"
+        if any(
+            other.telegram_username == account.telegram_username
+            for other in self.accounts.values()
+        ):
+            raise ObjectExistsException("This Telegram username is already invited")
+        self.accounts[account.id] = account
+
+    def get(self, account_id: UUID) -> TelegramAccount | None:
+        return self.accounts.get(account_id)
+
+    def get_by_telegram_id(self, telegram_id: int) -> TelegramAccount | None:
+        return next(
+            (a for a in self.accounts.values() if a.telegram_id == telegram_id), None
+        )
+
+    def get_invite_for_update(self, telegram_username: str) -> TelegramAccount | None:
+        assert self._transactions.active, "locking needs a transaction"
+        return next(
+            (
+                a
+                for a in self.accounts.values()
+                if a.telegram_username == telegram_username and not a.is_linked
+            ),
+            None,
+        )
+
+    def update(self, account: TelegramAccount) -> None:
+        assert self._transactions.active, "update() must run inside a transaction"
+        if account.id not in self.accounts:
+            raise ConflictError("Telegram account was deleted")
+        self.accounts[account.id] = account
+
+    def delete_one(self, account_id: UUID) -> bool:
+        assert self._transactions.active, "delete_one() must run inside a transaction"
+        return self.accounts.pop(account_id, None) is not None
+
+
+class InMemoryWatchlistRepository:
+    def __init__(self, transactions: FakeTransactionManager) -> None:
+        self._transactions = transactions
+        self.entries: dict[tuple[UUID, UUID], WatchlistEntry] = {}
+
+    def get(self, user_id: UUID, movie_id: UUID) -> WatchlistEntry | None:
+        entry = self.entries.get((user_id, movie_id))
+        return entry.model_copy() if entry else None
+
+    def add(self, entry: WatchlistEntry) -> None:
+        assert self._transactions.active, "add() must run inside a transaction"
+        key = (entry.user_id, entry.movie_id)
+        if key in self.entries:
+            raise ConflictError("Movie is already in the watchlist")
+        self.entries[key] = entry
+
+    def update(self, entry: WatchlistEntry) -> None:
+        assert self._transactions.active, "update() must run inside a transaction"
+        key = (entry.user_id, entry.movie_id)
+        if key not in self.entries:
+            raise NotFoundError("Movie is not in the watchlist")
+        self.entries[key] = entry
+
+    def delete_one(self, user_id: UUID, movie_id: UUID) -> bool:
+        assert self._transactions.active, "delete_one() must run inside a transaction"
+        return self.entries.pop((user_id, movie_id), None) is not None

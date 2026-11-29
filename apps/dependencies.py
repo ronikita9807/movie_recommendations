@@ -33,12 +33,26 @@ from apps.reviews.infra.queries.sql_reviews_query_service import (
 )
 from apps.shared.infra.persistence.database.session import DatabaseSessionManager
 from apps.shared.settings import get_settings
+from apps.users.core.service.telegram_accounts_service import TelegramAccountsService
 from apps.users.core.service.users_creation_service import UsersCreationService
+from apps.users.infra.persistence.database.telegram_account.sql_telegram_accounts_repo import (  # noqa: E501
+    PostgreSQLTelegramAccountsRepository,
+)
 from apps.users.infra.persistence.database.user.sql_users_repo import (
     PostgreSQLUsersRepository,
 )
+from apps.users.infra.queries.sql_telegram_accounts_query_service import (
+    PostgreSQLTelegramAccountsQueryService,
+)
 from apps.users.infra.queries.sql_users_query_service import (
     PostgreSQLUsersQueryService,
+)
+from apps.watchlists.core.service.watchlist_service import WatchlistService
+from apps.watchlists.infra.persistence.database.watchlist_entry.sql_watchlist_repo import (  # noqa: E501
+    PostgreSQLWatchlistRepository,
+)
+from apps.watchlists.infra.queries.sql_watchlist_query_service import (
+    PostgreSQLWatchlistQueryService,
 )
 
 
@@ -48,6 +62,8 @@ class Container(containers.DeclarativeContainer):
             "apps.routers.movies",
             "apps.routers.users",
             "apps.routers.reviews",
+            "apps.routers.watchlists",
+            "apps.routers.telegram",
         ]
     )
 
@@ -69,6 +85,12 @@ class Container(containers.DeclarativeContainer):
     )
     users_repo = providers.Singleton(PostgreSQLUsersRepository, session_manager=db)
     reviews_repo = providers.Singleton(PostgreSQLReviewsRepository, session_manager=db)
+    telegram_accounts_repo = providers.Singleton(
+        PostgreSQLTelegramAccountsRepository, session_manager=db
+    )
+    watchlist_repo = providers.Singleton(
+        PostgreSQLWatchlistRepository, session_manager=db
+    )
 
     movie_vectors_query_service = providers.Singleton(
         PostgreSQLMovieVectorsQueryService, session_manager=db
@@ -81,6 +103,12 @@ class Container(containers.DeclarativeContainer):
     )
     reviews_query_service = providers.Singleton(
         PostgreSQLReviewsQueryService, session_manager=db
+    )
+    telegram_accounts_query_service = providers.Singleton(
+        PostgreSQLTelegramAccountsQueryService, session_manager=db
+    )
+    watchlist_query_service = providers.Singleton(
+        PostgreSQLWatchlistQueryService, session_manager=db
     )
 
     movies_data_service = providers.ThreadSafeSingleton(
@@ -121,4 +149,16 @@ class Container(containers.DeclarativeContainer):
     )
     reviews_creation_service = providers.Singleton(
         ReviewsCreationService, reviews_repo=reviews_repo, transactions=db
+    )
+    telegram_accounts_service = providers.Singleton(
+        TelegramAccountsService,
+        telegram_accounts_repo=telegram_accounts_repo,
+        users_repo=users_repo,
+        transactions=db,
+    )
+    watchlist_service = providers.Singleton(
+        WatchlistService,
+        watchlist_repo=watchlist_repo,
+        reviews_repo=reviews_repo,
+        transactions=db,
     )

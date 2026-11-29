@@ -5,11 +5,12 @@ from fastapi import Depends, FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
 from apps.dependencies import Container
-from apps.routers import base, movies, reviews, users
+from apps.routers import base, movies, reviews, telegram, users, watchlists
 from apps.routers.api.security import make_api_key_guard
 from apps.shared.core.exceptions import (
     AppError,
     ConflictError,
+    ForbiddenError,
     NotFoundError,
     ObjectExistsException,
 )
@@ -40,6 +41,8 @@ app.include_router(base.router)  # docs UI stays public
 app.include_router(movies.router, tags=["movies"], dependencies=_protected)
 app.include_router(users.router, tags=["users"], dependencies=_protected)
 app.include_router(reviews.router, tags=["reviews"], dependencies=_protected)
+app.include_router(watchlists.router, tags=["watchlists"], dependencies=_protected)
+app.include_router(telegram.router, tags=["telegram"], dependencies=_protected)
 
 # Single place where domain errors become HTTP responses; services never raise
 # HTTPException. 400 for "already exists" is kept for API compatibility.
@@ -47,6 +50,7 @@ _STATUS_BY_ERROR: dict[type[AppError], int] = {
     NotFoundError: status.HTTP_404_NOT_FOUND,
     ObjectExistsException: status.HTTP_400_BAD_REQUEST,
     ConflictError: status.HTTP_409_CONFLICT,
+    ForbiddenError: status.HTTP_403_FORBIDDEN,
 }
 
 

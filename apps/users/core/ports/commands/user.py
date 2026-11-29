@@ -18,6 +18,6 @@ class UserPublicCommand(PublicCommand):
     )
 
     name: str
-    surname: str
+    surname: str | None = None
     user_name: str
-    email: str
+    email: str | None = None

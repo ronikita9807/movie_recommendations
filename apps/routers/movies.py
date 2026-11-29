@@ -1,4 +1,5 @@
 from typing import Annotated
+from uuid import UUID
 
 from dependency_injector.wiring import Provide, inject
 from fastapi import APIRouter, Depends, Path, Query, status
@@ -13,6 +14,7 @@ from apps.movies.core.service.search_movie_by_description_service import (
 )
 from apps.movies.core.service.vectorization_job import VectorizationJob
 from apps.routers.api.schemas import ErrorResponse, MessageResponse
+from apps.shared.core.exceptions import NotFoundError
 
 router = APIRouter(tags=["movies"])
 
@@ -226,3 +228,23 @@ for _path in (
         response_model=list[MovieDTO],
         deprecated=True,
     )
+
+
+# Registered last: /movies/search and /movies/by_name/... are matched first.
+@router.get(
+    "/movies/{movie_id}",
+    summary="Фильм по id",
+    response_model=MovieDTO,
+    responses={404: {"model": ErrorResponse, "description": "Фильм не найден"}},
+)
+@inject
+def get_movie(
+    movie_id: Annotated[UUID, Path(description="`movieId` фильма")],
+    movies_query_service: MoviesQueryService = Depends(
+        Provide[Container.movies_query_service]
+    ),
+) -> MovieDTO:
+    movies = movies_query_service.get_movies_by_ids([movie_id])
+    if not movies:
+        raise NotFoundError("Movie not found")
+    return movies[0]
