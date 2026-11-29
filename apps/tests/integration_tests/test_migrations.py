@@ -42,3 +42,34 @@ def test_models_match_migrated_schema(database_url: str) -> None:
     engine.dispose()
 
     assert diff == []
+
+
+def test_strip_migration_cleans_loaded_movies(empty_database_url: str) -> None:
+    config = alembic_config(empty_database_url)
+    command.upgrade(config, "f7c2a9d3b1e5")
+    engine = create_engine(empty_database_url)
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO movie (movie_id, release_year, title, origin, director,"
+                ' "cast", genre, wiki_page, plot) VALUES (gen_random_uuid(), 2000,'
+                " ' Cast Away', 'American', E'\\u00a0Robert Zemeckis',"
+                " E'Tom Hanks\\r\\nHelen Hunt\\r\\n', 'drama ', 'w',"
+                " E'\\r\\nStranded.\\nAlone. ')"
+            )
+        )
+
+    command.upgrade(config, "a3d5e7f9b2c4")
+
+    with engine.connect() as connection:
+        row = connection.execute(
+            text('SELECT title, director, "cast", genre, plot FROM movie')
+        ).one()
+    engine.dispose()
+    assert tuple(row) == (
+        "Cast Away",
+        "Robert Zemeckis",
+        "Tom Hanks\r\nHelen Hunt",
+        "drama",
+        "Stranded.\nAlone.",
+    )

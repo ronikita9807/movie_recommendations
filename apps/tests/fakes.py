@@ -67,6 +67,11 @@ class InMemoryMoviesRepository:
     def __init__(self, transactions: FakeTransactionManager) -> None:
         self._transactions = transactions
         self.movies: dict[UUID, Movie] = {}
+        self.locked = False
+
+    def lock_catalog(self) -> None:
+        assert self._transactions.active, "lock_catalog() needs a transaction"
+        self.locked = True
 
     def has_any(self) -> bool:
         return bool(self.movies)

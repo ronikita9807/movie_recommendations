@@ -1,3 +1,6 @@
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
@@ -28,6 +31,35 @@ def test_update_movies_twice_second_call_returns_409(
 
     assert response.status_code == 409
     assert _count(database_url, "movie") == 4
+
+
+def test_update_movies_waits_for_concurrent_load_and_returns_409(
+    client: TestClient, database_url: str
+) -> None:
+    # Another loader in the middle of its transaction: it holds the catalog
+    # lock and has inserted a movie that is not committed yet.
+    engine = create_engine(database_url)
+    with engine.connect() as other, ThreadPoolExecutor(1) as pool:
+        other.execute(text("LOCK TABLE movie IN SHARE ROW EXCLUSIVE MODE"))
+        other.execute(
+            text(
+                "INSERT INTO movie (movie_id, release_year, title, origin, director,"
+                ' "cast", genre, wiki_page, plot) VALUES (gen_random_uuid(), 1999,'
+                " 'Other', 'x', 'x', 'x', 'x', 'x', 'x')"
+            )
+        )
+        request = pool.submit(client.post, "/update-movies")
+        time.sleep(1)
+        assert not request.done(), "the load must wait for the other transaction"
+        other.commit()
+
+        response = request.result(timeout=30)
+    engine.dispose()
+
+    # Without the lock it would not see the uncommitted movie and load the
+    # catalog a second time.
+    assert response.status_code == 409
+    assert _count(database_url, "movie") == 1
 
 
 def test_find_by_name_returns_camel_case_movie_with_id(client: TestClient) -> None:

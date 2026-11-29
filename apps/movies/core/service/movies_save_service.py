@@ -19,6 +19,10 @@ class MoviesSaveService:
         # Movies have no natural unique key in the dataset (wiki links and even
         # title+year+origin repeat), so a reload cannot be deduplicated: refuse it.
         with self._transactions.transaction():
+            # Without the lock two concurrent loads both see an empty table and
+            # both insert the whole catalog. With it the second one waits, then
+            # sees the committed movies and gets the conflict.
+            self._movies_repo.lock_catalog()
             if self._movies_repo.has_any():
                 raise ConflictError(
                     "Movies catalog is already loaded; "

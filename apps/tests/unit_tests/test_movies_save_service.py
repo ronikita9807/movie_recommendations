@@ -47,3 +47,11 @@ def test_update_movies_loaded_catalog_raises_conflict() -> None:
         service.update_movies()
 
     assert len(repo.movies) == 1
+
+
+def test_update_movies_locks_catalog_before_checking() -> None:
+    service, repo = _service()
+
+    service.update_movies()
+
+    assert repo.locked
