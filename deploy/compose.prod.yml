@@ -27,9 +27,15 @@ x-app: &app
   logging: *logging
 
 services:
+  # Memory limits: a container that outgrows its limit is OOM-killed and
+  # restarted on its own (restart policy) instead of the kernel killing
+  # arbitrary processes on the 4 GB host, such as Postgres or sshd.
+  # Measured: db ~110 MB, api ~0.9 GB idle with the model, ~1.6-2 GB while
+  # vectorizing, bot ~180 MB.
   db:
     image: pgvector/pgvector:pg17
     restart: unless-stopped
+    mem_limit: 1g
     logging: *logging
     environment:
       POSTGRES_USER: movies
@@ -55,6 +61,7 @@ services:
   api:
     <<: *app
     restart: unless-stopped
+    mem_limit: 2560m
     environment:
       <<: *app-env
       # The embedding model (~1.2 GB) is downloaded here on first use and kept
@@ -84,6 +91,7 @@ services:
   bot:
     <<: *app
     restart: unless-stopped
+    mem_limit: 384m
     # Long polling: exactly one instance per token may run (Telegram returns 409
     # to a second one). Updates sent while it restarts are kept by Telegram.
     command: ["python", "-m", "apps.bot"]

@@ -28,6 +28,25 @@ wait_healthy() {
   return 1
 }
 
+# Vectorization runs in a background thread of the api process, so recreating
+# the api stops an unfinished run. Saved batches stay in the database; this
+# starts it again (it continues with movies that have no vector yet). When all
+# movies are vectorized it does nothing. Best effort, like the warm-up.
+resume_vectorization() {
+  local api_key="$1" status
+  status="$(curl -fsS --max-time 10 -H "X-API-Key: $api_key" \
+    http://127.0.0.1:8000/movies-vectors/status)" || {
+    echo "!! could not read the vectorization status (not fatal)" >&2
+    return 0
+  }
+  if python3 -c 'import json, sys; s = json.load(sys.stdin); sys.exit(0 if s["vectorizedMovies"] < s["totalMovies"] else 1)' <<<"$status"; then
+    echo "==> resuming vectorization: $status"
+    curl -fsS --max-time 10 -o /dev/null -X POST -H "X-API-Key: $api_key" \
+      http://127.0.0.1:8000/update-movies-vectors \
+      || echo "!! could not resume vectorization (not fatal)" >&2
+  fi
+}
+
 export APP_IMAGE="$NEW_IMAGE"
 echo "==> pull $APP_IMAGE"
 docker compose pull --quiet
@@ -55,6 +74,7 @@ if wait_healthy; then
   curl -fsS --max-time 600 -o /dev/null -H "X-API-Key: $api_key" \
     'http://127.0.0.1:8000/movies/search?q=warm%20up&limit=1' \
     && echo "==> warm" || echo "!! warm-up failed (not fatal)" >&2
+  resume_vectorization "$api_key"
   exit 0
 fi
 
