@@ -73,6 +73,21 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # Telegram bot, opt-in: `docker compose --profile bot up`. Needs
+  # TELEGRAM_BOT_TOKEN in the shell or .env — use a separate test bot, not the
+  # production one (two pollers with one token conflict).
+  bot:
+    <<: *app
+    profiles: ["bot"]
+    command: ["python", "-m", "apps.bot"]
+    environment:
+      API_BASE_URL: http://api:8000
+      API_KEY: ${API_KEY:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    depends_on:
+      api:
+        condition: service_healthy
+
 volumes:
   postgres_data_pg17:
   models_cache:

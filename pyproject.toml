@@ -5,10 +5,12 @@ description = "FastAPI service for searching and recommending movies by plot des
 requires-python = ">=3.14,<3.15"  # one tested version; bump together with Docker/CI
 # Direct dependencies only; exact versions (incl. transitive) are pinned in uv.lock.
 dependencies = [
+    "aiogram>=3.34.0",
     "alembic>=1.20.1",
     "dependency-injector>=4.49.1",
     "fastapi>=0.165.0",
     "fastembed>=0.9.1",
+    "httpx>=0.29.0",
     "numpy>=2",
     "pgvector>=0.5.1",
     "psycopg2-binary>=2.9.13",
