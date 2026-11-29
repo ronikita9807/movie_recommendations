@@ -22,7 +22,7 @@ FastAPI-сервис для поиска фильмов по названию и
 2. `POST /update-movies-vectors` считает эмбеддинг сюжета каждого фильма моделью
    EmbeddingGemma (первые 512 токенов сюжета, префикс документа
    `title: none | text: `) и сохраняет его в `movie_vector.vector` (`vector(768)`).
-3. `GET /movies/by_description/{description}` считает эмбеддинг запроса (префикс
+3. `GET /movies/search?q=...` считает эмбеддинг запроса (префикс
    `task: search result | query: `) и ищет 10 ближайших фильмов оператором `<=>`
    (cosine distance) по HNSW-индексу `vector_cosine_ops` с `hnsw.ef_search = 400`
    (по умолчанию 40 находит лишь ~85% настоящего топ-10, 400 — 99%, ~4 мс).
@@ -191,7 +191,7 @@ uv run uvicorn apps.main:app --reload
 | DELETE | `/movies` | Удалить все фильмы (каскадно удаляет отзывы) |
 | DELETE | `/movies-vectors` | Удалить все эмбеддинги |
 | GET | `/movies/by_name/{name}?limit=` | Поиск по подстроке в названии (без учёта регистра, trigram-индекс): сначала точное совпадение, затем по началу названия; `limit` 1–200, по умолчанию 50 |
-| GET | `/movies/by_description/{description}` | Семантический поиск по описанию, 10 фильмов по релевантности (старый путь `/movies/by_desription/…` — deprecated) |
+| GET | `/movies/search?q=&limit=` | Семантический поиск по описанию (RU/EN), `limit` фильмов по релевантности (1–50, по умолчанию 10). Старые пути `/movies/by_description/{description}` и `/movies/by_desription/…` — deprecated |
 | POST | `/user` | Создать пользователя (`userName` уникален), возвращает `userId` |
 | GET | `/users/{userId}` | Пользователь по id |
 | GET | `/users?name=` | Поиск пользователей по подстроке `userName` |

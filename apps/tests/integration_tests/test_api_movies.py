@@ -16,8 +16,8 @@ def _count(database_url: str, table: str) -> int:
     return count
 
 
-def _search(client: TestClient, description: str) -> list[str]:
-    response = client.get(f"/movies/by_description/{description}")
+def _search(client: TestClient, description: str, **params: int) -> list[str]:
+    response = client.get("/movies/search", params={"q": description, **params})
     assert response.status_code == 200
     return [movie["title"] for movie in response.json()]
 
@@ -116,6 +116,36 @@ def test_search_by_description_orders_by_relevance(client: TestClient) -> None:
     # cosine: The Navigator ("ship") = 1.0, Titanic ("ship love ship") ~ 0.89
     assert titles[:2] == ["The Navigator", "Titanic"]
     assert _search(client, "space")[0] == "Alien"
+
+
+def test_search_limit_and_text_with_slash_and_question_mark(
+    client: TestClient,
+) -> None:
+    client.post("/update-movies")
+    client.post("/update-movies-vectors")
+
+    assert _search(client, "ship", limit=1) == ["The Navigator"]
+    # Would break a path parameter: "/" splits the path, "?" starts the query.
+    assert _search(client, "space ship? love/hate")[0]
+
+
+def test_search_validates_query(client: TestClient) -> None:
+    assert client.get("/movies/search").status_code == 422
+    assert client.get("/movies/search", params={"q": ""}).status_code == 422
+    assert client.get("/movies/search", params={"q": "x" * 1001}).status_code == 422
+    assert (
+        client.get("/movies/search", params={"q": "x", "limit": 51}).status_code == 422
+    )
+
+
+def test_deprecated_description_paths_still_work(client: TestClient) -> None:
+    client.post("/update-movies")
+    client.post("/update-movies-vectors")
+
+    for path in ("/movies/by_description/ship", "/movies/by_desription/ship"):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.json()[0]["title"] == "The Navigator"
 
 
 def test_update_vectors_rerun_only_fills_missing(

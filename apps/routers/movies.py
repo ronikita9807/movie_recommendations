@@ -1,3 +1,5 @@
+from typing import Annotated
+
 from dependency_injector.wiring import Provide, inject
 from fastapi import APIRouter, Depends, Path, Query
 
@@ -122,12 +124,51 @@ def find_by_name(
     return movies_query_service.find_by_name(name=name, limit=limit)
 
 
+_DESCRIPTION_SEARCH_DOC = (
+    "Ищет фильмы, ближайшие по смыслу к описанию сюжета — на русском или "
+    "английском (эмбеддинги EmbeddingGemma, cosine distance). Результаты "
+    "отсортированы по релевантности. Требует предварительного "
+    "`POST /update-movies-vectors`."
+)
+
+
+@router.get(
+    "/movies/search",
+    summary="Семантический поиск по описанию",
+    description=_DESCRIPTION_SEARCH_DOC,
+    response_model=list[MovieDTO],
+)
+@inject
+def search_movies(
+    q: Annotated[
+        str,
+        Query(
+            min_length=1,
+            max_length=1000,
+            description="Описание сюжета или сцены своими словами",
+            examples=[
+                "корабль врезается в айсберг, а двое влюблённых пытаются спастись"
+            ],
+        ),
+    ],
+    limit: Annotated[
+        int, Query(ge=1, le=50, description="Сколько фильмов вернуть")
+    ] = 10,
+    search_movie_by_description_service: SearchMovieByDescriptionService = Depends(
+        Provide[Container.search_movie_by_description_service]
+    ),
+) -> list[MovieDTO]:
+    return search_movie_by_description_service.find_movies_by_description(
+        description=q, limit=limit
+    )
+
+
 @inject
 def _find_by_description(
     description: str = Path(
         ...,
         title="Film description",
-        description="Короткое описание сюжета/сцены (на английском)",
+        description="Короткое описание сюжета/сцены",
         examples=["Jack trying to save Rose from a sinking ship"],
     ),
     search_movie_by_description_service: SearchMovieByDescriptionService = Depends(
@@ -139,31 +180,22 @@ def _find_by_description(
     )
 
 
-_DESCRIPTION_SEARCH_DOC = (
-    "Ищет 10 фильмов, ближайших по смыслу к тексту `description` "
-    "(cosine distance между Word2Vec-эмбеддингами). "
-    "Результаты отсортированы по релевантности. "
-    "Требует предварительного `POST /update-movies-vectors`."
+# Old paths: the description in the path breaks on "/" and "?" and has no room
+# for options. Kept for backward compatibility; use GET /movies/search?q=.
+_DEPRECATED_DOC = (
+    "Устаревший путь: текст в пути ломается на `/` и `?`. "
+    "Используйте `GET /movies/search?q=...`. Возвращает 10 фильмов."
 )
-
-router.add_api_route(
+for _path in (
     "/movies/by_description/{description}",
-    _find_by_description,
-    methods=["GET"],
-    summary="Семантический поиск по описанию",
-    description=_DESCRIPTION_SEARCH_DOC,
-    response_model=list[MovieDTO],
-)
-# Old path with a typo, kept for backward compatibility.
-router.add_api_route(
-    "/movies/by_desription/{description}",
-    _find_by_description,
-    methods=["GET"],
-    summary="Семантический поиск по описанию (устаревший путь)",
-    description=(
-        "Устаревший путь с опечаткой, используйте "
-        "`/movies/by_description/{description}`."
-    ),
-    response_model=list[MovieDTO],
-    deprecated=True,
-)
+    "/movies/by_desription/{description}",  # with the original typo
+):
+    router.add_api_route(
+        _path,
+        _find_by_description,
+        methods=["GET"],
+        summary="Семантический поиск по описанию (устаревший путь)",
+        description=_DEPRECATED_DOC,
+        response_model=list[MovieDTO],
+        deprecated=True,
+    )
