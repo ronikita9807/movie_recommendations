@@ -2,6 +2,7 @@ from uuid import UUID
 
 from sqlalchemy import text
 
+from apps.movies.core.ports.dto.vectorization import VectorizationProgress
 from apps.movies.core.ports.queries.movie_vectors_query_service import (
     MovieVectorsQueryService,
 )
@@ -39,3 +40,16 @@ class PostgreSQLMovieVectorsQueryService(MovieVectorsQueryService):
                 stmt, {"query_vector": query_vector, "limit": limit}
             )
             return [row.movie_id for row in result]
+
+    def get_progress(self) -> VectorizationProgress:
+        stmt = text(
+            """
+            SELECT (SELECT count(*) FROM movie) AS total,
+                   (SELECT count(*) FROM movie_vector) AS vectorized
+            """
+        )
+        with self._db.transaction():
+            row = self._db.session.execute(stmt).one()
+            return VectorizationProgress(
+                total_movies=row.total, vectorized_movies=row.vectorized
+            )

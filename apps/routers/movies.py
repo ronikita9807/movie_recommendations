@@ -1,16 +1,17 @@
+from typing import Annotated
+
 from dependency_injector.wiring import Provide, inject
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, Path, Query, status
 
 from apps.dependencies import Container
 from apps.movies.core.ports.dto.movie import MovieDTO
+from apps.movies.core.ports.dto.vectorization import VectorizationStatusDTO
 from apps.movies.core.ports.queries.movies_query_service import MoviesQueryService
-from apps.movies.core.service.movie_vectors_generation_service import (
-    MovieVectorsGenerationService,
-)
 from apps.movies.core.service.movies_save_service import MoviesSaveService
 from apps.movies.core.service.search_movie_by_description_service import (
     SearchMovieByDescriptionService,
 )
+from apps.movies.core.service.vectorization_job import VectorizationJob
 from apps.routers.api.schemas import ErrorResponse, MessageResponse
 
 router = APIRouter(tags=["movies"])
@@ -40,24 +41,48 @@ def update_movies(
     return MessageResponse(message="Movies saved successfully")
 
 
+_RUNNING_CONFLICT = {
+    "model": ErrorResponse,
+    "description": "Идёт векторизация, дождитесь её окончания",
+}
+
+
 @router.post(
     "/update-movies-vectors",
-    summary="Сгенерировать векторные представления фильмов",
+    summary="Запустить векторизацию фильмов в фоне",
     description=(
-        "Строит эмбеддинги для фильмов, у которых их ещё нет. Повторный запуск "
-        "безопасен: уже посчитанные вектора пропускаются, прерванный запуск "
-        "продолжается с места остановки. Полный прогон занимает ~30 минут."
+        "Запускает в фоне расчёт эмбеддингов для фильмов, у которых их ещё нет, "
+        "и сразу возвращает статус (202). Ход работы — "
+        "`GET /movies-vectors/status`. Если векторизация уже идёт, новая не "
+        "запускается, возвращается текущий статус. Уже посчитанные вектора "
+        "пропускаются, прерванный запуск продолжается с места остановки. "
+        "Весь каталог — ~1–1.5 ч на CPU."
     ),
-    response_model=MessageResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=VectorizationStatusDTO,
 )
 @inject
 def update_movies_vectors(
-    movie_vectors_generation_service: MovieVectorsGenerationService = Depends(
-        Provide[Container.movie_vectors_generation_service]
+    vectorization_job: VectorizationJob = Depends(Provide[Container.vectorization_job]),
+) -> VectorizationStatusDTO:
+    return vectorization_job.start()
+
+
+@router.get(
+    "/movies-vectors/status",
+    summary="Статус векторизации фильмов",
+    description=(
+        "Состояние фоновой векторизации в этом процессе (`idle` — не "
+        "запускалась с момента старта сервиса) и прогресс из БД: сколько "
+        "фильмов уже имеют вектор."
     ),
-) -> MessageResponse:
-    movie_vectors_generation_service.create_vectorized_representation()
-    return MessageResponse(message="Movies vectors saved successfully")
+    response_model=VectorizationStatusDTO,
+)
+@inject
+def get_vectorization_status(
+    vectorization_job: VectorizationJob = Depends(Provide[Container.vectorization_job]),
+) -> VectorizationStatusDTO:
+    return vectorization_job.status()
 
 
 @router.delete(
@@ -68,14 +93,16 @@ def update_movies_vectors(
         "каскадно удаляются все отзывы на них."
     ),
     response_model=MessageResponse,
+    responses={409: _RUNNING_CONFLICT},
 )
 @inject
 def delete_movies(
     movies_save_service: MoviesSaveService = Depends(
         Provide[Container.movies_save_service]
     ),
+    vectorization_job: VectorizationJob = Depends(Provide[Container.vectorization_job]),
 ) -> MessageResponse:
-    movies_save_service.delete_movies()
+    vectorization_job.run_while_idle(movies_save_service.delete_movies)
     return MessageResponse(message="Movies deleted successfully")
 
 
@@ -84,14 +111,16 @@ def delete_movies(
     summary="Удалить все векторные представления",
     description="Очищает таблицу эмбеддингов, не затрагивая сами фильмы.",
     response_model=MessageResponse,
+    responses={409: _RUNNING_CONFLICT},
 )
 @inject
 def delete_movie_vectors(
-    movie_vectors_generation_service: MovieVectorsGenerationService = Depends(
-        Provide[Container.movie_vectors_generation_service]
+    movies_save_service: MoviesSaveService = Depends(
+        Provide[Container.movies_save_service]
     ),
+    vectorization_job: VectorizationJob = Depends(Provide[Container.vectorization_job]),
 ) -> MessageResponse:
-    movie_vectors_generation_service.delete_movies_vectors()
+    vectorization_job.run_while_idle(movies_save_service.delete_movies_vectors)
     return MessageResponse(message="Movies vectors deleted successfully")
 
 
@@ -99,7 +128,9 @@ def delete_movie_vectors(
     "/movies/by_name/{name}",
     summary="Поиск фильмов по названию",
     description=(
-        "Ищет фильмы по подстроке `name` в названии без учёта регистра. "
+        "Ищет фильмы по подстроке `name` в названии без учёта регистра "
+        "(`%` и `_` ищутся как обычные символы). Сначала точное совпадение, "
+        "затем названия, начинающиеся с `name`, остальные — по алфавиту. "
         "Пример запроса: `/movies/by_name/Harry Potter`."
     ),
     response_model=list[MovieDTO],
@@ -112,11 +143,51 @@ def find_by_name(
         description="Часть или полное название фильма",
         examples=["Harry Potter"],
     ),
+    limit: int = Query(50, ge=1, le=200, description="Сколько фильмов вернуть"),
     movies_query_service: MoviesQueryService = Depends(
         Provide[Container.movies_query_service]
     ),
 ) -> list[MovieDTO]:
-    return movies_query_service.find_by_name(name=name)
+    return movies_query_service.find_by_name(name=name, limit=limit)
+
+
+_DESCRIPTION_SEARCH_DOC = (
+    "Ищет фильмы, ближайшие по смыслу к описанию сюжета — на русском или "
+    "английском (эмбеддинги EmbeddingGemma, cosine distance). Результаты "
+    "отсортированы по релевантности. Требует предварительного "
+    "`POST /update-movies-vectors`."
+)
+
+
+@router.get(
+    "/movies/search",
+    summary="Семантический поиск по описанию",
+    description=_DESCRIPTION_SEARCH_DOC,
+    response_model=list[MovieDTO],
+)
+@inject
+def search_movies(
+    q: Annotated[
+        str,
+        Query(
+            min_length=1,
+            max_length=1000,
+            description="Описание сюжета или сцены своими словами",
+            examples=[
+                "корабль врезается в айсберг, а двое влюблённых пытаются спастись"
+            ],
+        ),
+    ],
+    limit: Annotated[
+        int, Query(ge=1, le=50, description="Сколько фильмов вернуть")
+    ] = 10,
+    search_movie_by_description_service: SearchMovieByDescriptionService = Depends(
+        Provide[Container.search_movie_by_description_service]
+    ),
+) -> list[MovieDTO]:
+    return search_movie_by_description_service.find_movies_by_description(
+        description=q, limit=limit
+    )
 
 
 @inject
@@ -124,7 +195,7 @@ def _find_by_description(
     description: str = Path(
         ...,
         title="Film description",
-        description="Короткое описание сюжета/сцены (на английском)",
+        description="Короткое описание сюжета/сцены",
         examples=["Jack trying to save Rose from a sinking ship"],
     ),
     search_movie_by_description_service: SearchMovieByDescriptionService = Depends(
@@ -136,31 +207,22 @@ def _find_by_description(
     )
 
 
-_DESCRIPTION_SEARCH_DOC = (
-    "Ищет 10 фильмов, ближайших по смыслу к тексту `description` "
-    "(cosine distance между Word2Vec-эмбеддингами). "
-    "Результаты отсортированы по релевантности. "
-    "Требует предварительного `POST /update-movies-vectors`."
+# Old paths: the description in the path breaks on "/" and "?" and has no room
+# for options. Kept for backward compatibility; use GET /movies/search?q=.
+_DEPRECATED_DOC = (
+    "Устаревший путь: текст в пути ломается на `/` и `?`. "
+    "Используйте `GET /movies/search?q=...`. Возвращает 10 фильмов."
 )
-
-router.add_api_route(
+for _path in (
     "/movies/by_description/{description}",
-    _find_by_description,
-    methods=["GET"],
-    summary="Семантический поиск по описанию",
-    description=_DESCRIPTION_SEARCH_DOC,
-    response_model=list[MovieDTO],
-)
-# Old path with a typo, kept for backward compatibility.
-router.add_api_route(
-    "/movies/by_desription/{description}",
-    _find_by_description,
-    methods=["GET"],
-    summary="Семантический поиск по описанию (устаревший путь)",
-    description=(
-        "Устаревший путь с опечаткой, используйте "
-        "`/movies/by_description/{description}`."
-    ),
-    response_model=list[MovieDTO],
-    deprecated=True,
-)
+    "/movies/by_desription/{description}",  # with the original typo
+):
+    router.add_api_route(
+        _path,
+        _find_by_description,
+        methods=["GET"],
+        summary="Семантический поиск по описанию (устаревший путь)",
+        description=_DEPRECATED_DOC,
+        response_model=list[MovieDTO],
+        deprecated=True,
+    )

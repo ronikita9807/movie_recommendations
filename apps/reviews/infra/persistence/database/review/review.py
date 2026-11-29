@@ -28,5 +28,5 @@ class ReviewRow(Base):
     text: Mapped[str]
     score: Mapped[int]
 
-    user: Mapped["UserRow"] = relationship(back_populates="reviews")
-    movie: Mapped["MovieRow"] = relationship(back_populates="reviews")
+    user: Mapped[UserRow] = relationship(back_populates="reviews")
+    movie: Mapped[MovieRow] = relationship(back_populates="reviews")

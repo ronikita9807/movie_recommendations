@@ -1,4 +1,5 @@
 import os
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -100,3 +101,15 @@ def clean_tables(database_url: str) -> Iterator[None]:
     with engine.begin() as connection:
         connection.execute(text("TRUNCATE reviews, users, movie_vector, movie CASCADE"))
     engine.dispose()
+
+
+def vectorize(client: TestClient, timeout: float = 30) -> dict[str, object]:
+    """Start the background vectorization and wait until it finishes."""
+    response = client.post("/update-movies-vectors")
+    assert response.status_code == 202
+    deadline = time.monotonic() + timeout
+    while (status := client.get("/movies-vectors/status").json())["state"] == "running":
+        assert time.monotonic() < deadline, "vectorization did not finish"
+        time.sleep(0.05)
+    assert status["state"] == "succeeded", status
+    return status

@@ -2,7 +2,7 @@
 name = "movies-recommendations"
 version = "0.1.0"
 description = "FastAPI service for searching and recommending movies by plot description"
-requires-python = ">=3.13,<3.14"  # one tested version; bump together with Docker/CI
+requires-python = ">=3.14,<3.15"  # one tested version; bump together with Docker/CI
 # Direct dependencies only; exact versions (incl. transitive) are pinned in uv.lock.
 dependencies = [
     "alembic>=1.20.1",
@@ -33,7 +33,7 @@ dev = [
 package = false  # application, not a library: don't build/install the project itself
 
 [tool.ruff]
-target-version = "py313"
+target-version = "py314"
 line-length = 88
 extend-exclude = [".idea"]
 
@@ -63,7 +63,7 @@ known-first-party = ["apps"]
 known-third-party = ["alembic"]
 
 [tool.mypy]
-python_version = "3.13"
+python_version = "3.14"
 files = ["apps", "alembic"]
 plugins = ["pydantic.mypy"]
 check_untyped_defs = true
@@ -80,7 +80,7 @@ ignore_missing_imports = true
 [tool.pyright]
 include = ["apps", "alembic"]
 exclude = ["**/__pycache__", ".venv"]
-pythonVersion = "3.13"
+pythonVersion = "3.14"
 venvPath = "."
 venv = ".venv"
 typeCheckingMode = "standard"

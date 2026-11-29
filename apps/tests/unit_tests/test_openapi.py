@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from apps.main import app
 from apps.movies.core.ports.dto.movie import MovieDTO
+from apps.movies.core.ports.dto.vectorization import VectorizationStatusDTO
 from apps.reviews.core.ports.commands.review import ReviewPublicCommand
 from apps.reviews.core.ports.commands.review_delete_command import (
     ReviewDeletePublicCommand,
@@ -20,6 +21,7 @@ MODELS_WITH_EXAMPLES: list[type[BaseModel]] = [
     MovieDTO,
     ReviewDTO,
     UserDTO,
+    VectorizationStatusDTO,
 ]
 
 
@@ -57,11 +59,12 @@ def test_all_schemas_with_examples_are_covered() -> None:
     assert with_examples <= {model.__name__ for model in MODELS_WITH_EXAMPLES}
 
 
-def test_misspelled_description_path_is_deprecated() -> None:
+def test_description_in_path_routes_are_deprecated() -> None:
     paths = app.openapi()["paths"]
 
     assert paths["/movies/by_desription/{description}"]["get"]["deprecated"] is True
-    assert "deprecated" not in paths["/movies/by_description/{description}"]["get"]
+    assert paths["/movies/by_description/{description}"]["get"]["deprecated"] is True
+    assert "deprecated" not in paths["/movies/search"]["get"]
 
 
 @pytest.mark.parametrize(

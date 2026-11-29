@@ -17,9 +17,11 @@ class SearchMovieByDescriptionService:
         self._movie_vectors_query_service = movie_vectors_query_service
         self._movies_query_service = movies_query_service
 
-    def find_movies_by_description(self, description: str) -> list[MovieDTO]:
+    def find_movies_by_description(
+        self, description: str, limit: int = 10
+    ) -> list[MovieDTO]:
         vector = self._vector_representation_service.embed_query(description)
         movie_ids = self._movie_vectors_query_service.get_movies_by_embeddings(
-            vector=vector, limit=10
+            vector=vector, limit=limit
         )
         return self._movies_query_service.get_movies_by_ids(movie_ids)

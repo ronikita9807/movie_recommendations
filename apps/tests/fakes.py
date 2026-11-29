@@ -67,6 +67,11 @@ class InMemoryMoviesRepository:
     def __init__(self, transactions: FakeTransactionManager) -> None:
         self._transactions = transactions
         self.movies: dict[UUID, Movie] = {}
+        self.locked = False
+
+    def lock_catalog(self) -> None:
+        assert self._transactions.active, "lock_catalog() needs a transaction"
+        self.locked = True
 
     def has_any(self) -> bool:
         return bool(self.movies)
@@ -102,7 +107,7 @@ class StaticMoviesQueryService:
     def get_movies_without_vectors(self) -> list[MovieShortDTO]:
         return self._without_vectors
 
-    def find_by_name(self, name: str) -> list[MovieDTO]:
+    def find_by_name(self, name: str, limit: int) -> list[MovieDTO]:
         return []
 
 

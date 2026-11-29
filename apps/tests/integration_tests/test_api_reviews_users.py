@@ -131,3 +131,12 @@ def test_get_review_existing_and_missing(
     assert found.status_code == 200
     assert found.json()["movieName"] == "Titanic"
     assert missing.status_code == 404
+
+
+def test_find_users_treats_like_wildcards_literally(client: TestClient) -> None:
+    client.post("/user", json={**USER, "userName": "john_doe", "email": "a@x.io"})
+    client.post("/user", json={**USER, "userName": "johnXdoe", "email": "b@x.io"})
+
+    response = client.get("/users", params={"name": "n_d"})
+
+    assert [user["userName"] for user in response.json()] == ["john_doe"]

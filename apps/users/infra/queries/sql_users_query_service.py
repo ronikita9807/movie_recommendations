@@ -2,6 +2,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 
+from apps.shared.infra.persistence.database.like import LIKE_ESCAPE, contains_pattern
 from apps.shared.infra.persistence.database.session import DatabaseSessionManager
 from apps.users.core.ports.dto.user import UserDTO
 from apps.users.core.ports.queries.users_query_service import UsersQueryService
@@ -18,10 +19,9 @@ class PostgreSQLUsersQueryService(UsersQueryService):
             return self._deserialize_user(row) if row else None
 
     def find_by_name(self, name: str) -> list[UserDTO]:
-        pattern = f"%{name}%"
         stmt = (
             select(UserRow)
-            .where(UserRow.user_name.ilike(pattern))
+            .where(UserRow.user_name.ilike(contains_pattern(name), escape=LIKE_ESCAPE))
             .order_by(UserRow.user_name)
         )
         with self._db.transaction():
