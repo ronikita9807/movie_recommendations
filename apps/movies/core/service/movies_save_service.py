@@ -1,3 +1,4 @@
+from apps.movies.core.ports.requires.movie_vectors_repo import MovieVectorsRepository
 from apps.movies.core.ports.requires.movies_repo import MoviesRepository
 from apps.movies.core.ports.requires.movies_source import MoviesSource
 from apps.shared.core.exceptions import ConflictError
@@ -8,9 +9,11 @@ class MoviesSaveService:
     def __init__(
         self,
         movies_repo: MoviesRepository,
+        movie_vectors_repo: MovieVectorsRepository,
         movies_data_service: MoviesSource,
         transactions: TransactionManager,
     ) -> None:
+        self._movie_vectors_repo = movie_vectors_repo
         self._movies_data_service = movies_data_service
         self._movies_repo = movies_repo
         self._transactions = transactions
@@ -33,3 +36,9 @@ class MoviesSaveService:
     def delete_movies(self) -> None:
         with self._transactions.transaction():
             self._movies_repo.delete()
+
+    def delete_movies_vectors(self) -> None:
+        # Here and not in MovieVectorsGenerationService: building that service
+        # loads the embedding model, which deleting does not need.
+        with self._transactions.transaction():
+            self._movie_vectors_repo.delete()

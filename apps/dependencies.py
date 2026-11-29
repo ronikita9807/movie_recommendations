@@ -93,6 +93,7 @@ class Container(containers.DeclarativeContainer):
     movies_save_service = providers.Singleton(
         MoviesSaveService,
         movies_repo=movies_repo,
+        movie_vectors_repo=movie_vectors_repo,
         movies_data_service=movies_data_service,
         transactions=db,
     )

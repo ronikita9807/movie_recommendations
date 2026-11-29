@@ -57,7 +57,3 @@ class MovieVectorsGenerationService:
             if on_batch_saved:
                 on_batch_saved(saved)
         return saved
-
-    def delete_movies_vectors(self) -> None:
-        with self._transactions.transaction():
-            self._movie_vectors_repo.delete()

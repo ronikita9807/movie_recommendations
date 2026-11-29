@@ -96,19 +96,21 @@ def test_start_while_running_does_not_start_another(
     assert generation.runs == 1
 
 
-def test_ensure_not_running_raises_only_while_running(
+def test_run_while_idle_refuses_only_while_running(
     generation: ControlledGeneration,
 ) -> None:
     job = _job(generation)
-    job.ensure_not_running()  # idle: fine
+    calls: list[str] = []
+    job.run_while_idle(lambda: calls.append("idle"))
     job.start()
 
     with pytest.raises(ConflictError):
-        job.ensure_not_running()
+        job.run_while_idle(lambda: calls.append("running"))
 
     generation.release.set()
     job._thread.join(5)  # type: ignore[union-attr]
-    job.ensure_not_running()
+    job.run_while_idle(lambda: calls.append("finished"))
+    assert calls == ["idle", "finished"]
 
 
 def test_failure_is_reported_in_status() -> None:

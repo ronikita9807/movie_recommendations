@@ -6,6 +6,7 @@ from apps.tests.fakes import (
     FakeMoviesSource,
     FakeTransactionManager,
     InMemoryMoviesRepository,
+    InMemoryMovieVectorsRepository,
 )
 
 MOVIE: dict[str, str | int] = {
@@ -25,6 +26,7 @@ def _service() -> tuple[MoviesSaveService, InMemoryMoviesRepository]:
     repo = InMemoryMoviesRepository(transactions)
     service = MoviesSaveService(
         movies_repo=repo,
+        movie_vectors_repo=InMemoryMovieVectorsRepository(transactions),
         movies_data_service=FakeMoviesSource([MOVIE]),
         transactions=transactions,
     )

@@ -61,25 +61,36 @@ class VectorizationJob:
         return self.status()
 
     def status(self) -> VectorizationStatusDTO:
-        progress = self._query_service.get_progress()
+        # State first, then progress: a run commits its last batch before it
+        # switches to "succeeded", so a finished state is never paired with
+        # progress read before that commit.
         with self._lock:
-            return VectorizationStatusDTO(
-                state=self._state,
-                total_movies=progress.total_movies,
-                vectorized_movies=progress.vectorized_movies,
-                started_at=self._started_at,
-                finished_at=self._finished_at,
-                error=self._error,
-            )
+            state = self._state
+            started_at, finished_at = self._started_at, self._finished_at
+            error = self._error
+        progress = self._query_service.get_progress()
+        return VectorizationStatusDTO(
+            state=state,
+            total_movies=progress.total_movies,
+            vectorized_movies=progress.vectorized_movies,
+            started_at=started_at,
+            finished_at=finished_at,
+            error=error,
+        )
 
-    def ensure_not_running(self) -> None:
-        """For operations that would delete data from under a running job."""
+    def run_while_idle(self, action: Callable[[], None]) -> None:
+        """Run `action` (e.g. a delete) unless vectorization is running.
+
+        Holds the job lock: a run cannot start between the check and the
+        action and write vectors for data that is being deleted.
+        """
         with self._lock:
             if self._state is VectorizationState.RUNNING:
                 raise ConflictError(
                     "Movie vectorization is running; wait until it finishes "
                     "(GET /movies-vectors/status)"
                 )
+            action()
 
     def stop(self, timeout: float | None = None) -> None:
         """Ask the run to stop after the current batch and wait for it."""

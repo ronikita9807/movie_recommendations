@@ -7,9 +7,6 @@ from apps.dependencies import Container
 from apps.movies.core.ports.dto.movie import MovieDTO
 from apps.movies.core.ports.dto.vectorization import VectorizationStatusDTO
 from apps.movies.core.ports.queries.movies_query_service import MoviesQueryService
-from apps.movies.core.service.movie_vectors_generation_service import (
-    MovieVectorsGenerationService,
-)
 from apps.movies.core.service.movies_save_service import MoviesSaveService
 from apps.movies.core.service.search_movie_by_description_service import (
     SearchMovieByDescriptionService,
@@ -105,8 +102,7 @@ def delete_movies(
     ),
     vectorization_job: VectorizationJob = Depends(Provide[Container.vectorization_job]),
 ) -> MessageResponse:
-    vectorization_job.ensure_not_running()
-    movies_save_service.delete_movies()
+    vectorization_job.run_while_idle(movies_save_service.delete_movies)
     return MessageResponse(message="Movies deleted successfully")
 
 
@@ -119,13 +115,12 @@ def delete_movies(
 )
 @inject
 def delete_movie_vectors(
-    movie_vectors_generation_service: MovieVectorsGenerationService = Depends(
-        Provide[Container.movie_vectors_generation_service]
+    movies_save_service: MoviesSaveService = Depends(
+        Provide[Container.movies_save_service]
     ),
     vectorization_job: VectorizationJob = Depends(Provide[Container.vectorization_job]),
 ) -> MessageResponse:
-    vectorization_job.ensure_not_running()
-    movie_vectors_generation_service.delete_movies_vectors()
+    vectorization_job.run_while_idle(movies_save_service.delete_movies_vectors)
     return MessageResponse(message="Movies vectors deleted successfully")
 
 
