@@ -19,14 +19,19 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = [
+# What the tests need at runtime; also installed into the `test` stage of the
+# Docker image (docker/Dockerfile), so keep linters out of it.
+test = [
     "httpx>=0.29.0",
+    "pytest>=9.2.0",
+    "testcontainers[postgres]>=4.15.0",
+]
+dev = [
+    { include-group = "test" },
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pyright>=1.1.414",
-    "pytest>=9.2.0",
     "ruff==0.17.6",  # keep in sync with rev in .pre-commit-config.yaml
-    "testcontainers[postgres]>=4.15.0",
 ]
 
 [tool.uv]

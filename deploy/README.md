@@ -1,9 +1,27 @@
 # Деплой на сервер (Hetzner Cloud)
 
-Схема: GitHub Actions после зелёного CI на `main` собирает образ, пушит его в GHCR
-(`ghcr.io/ronikita9807/movie_recommendations:<sha>` и `:latest`), копирует
-`deploy/compose.prod.yml` на сервер и делает `docker compose pull && up -d`.
-Миграции применяет одноразовый сервис `migrate` перед стартом `api`.
+Схема (`.github/workflows/pipeline.yml`, workflow **CI/CD**) — один образ на коммит,
+собирается **один раз** и дальше не пересобирается:
+
+```
+lint ───────────────────────────────┐
+build ─┬─ test  (pytest в образе) ──┼─ deploy (только main) ─ promote :latest
+       └─ smoke (прод-compose в CI) ┘
+```
+
+- **build** (ARM-раннер) — образ `runtime` → `ghcr.io/ronikita9807/movie_recommendations:sha-<commit>`
+  и `test` (те же слои + pytest) → `:sha-<commit>-test`;
+- **test** — `pytest` внутри `:sha-<commit>-test`, integration-тесты обязательны
+  (без Docker — падение, а не skip);
+- **smoke** — `deploy/compose.prod.yml` с этим образом: миграции, `/health`, 401 без
+  ключа, запрос с ключом;
+- **deploy** — на сервер едет тот же образ **по digest**: `deploy/deploy.sh` делает
+  pull → миграции → пересоздание `api` → ждёт `/health` → прогревает модель.
+  Если новый `api` не поднялся — возвращает предыдущий образ (простой — секунды);
+- **promote** — `:latest` переставляется на задеплоенный digest.
+
+Миграции применяются, пока работает старая версия, и при откате не откатываются —
+каждая миграция должна быть совместима с предыдущим релизом (expand → contract).
 
 API наружу **не открыт**: слушает `127.0.0.1:8000`, доступ — через SSH-туннель.
 Наружу открыт только SSH.
@@ -12,9 +30,11 @@ API наружу **не открыт**: слушает `127.0.0.1:8000`, дос�
 
 ```
 /opt/movies/
-├── compose.yaml   # кладёт workflow (копия deploy/compose.prod.yml)
-├── .env           # секреты, создаётся вручную (deploy/.env.prod.example)
-└── data/          # movies_dataset.csv, заливается вручную
+├── compose.yaml     # кладёт workflow (копия deploy/compose.prod.yml)
+├── deploy.sh        # кладёт workflow (копия deploy/deploy.sh)
+├── .deployed-image  # образ@digest текущего релиза (пишет deploy.sh)
+├── .env             # секреты, создаётся вручную (deploy/.env.prod.example)
+└── data/            # movies_dataset.csv, заливается вручную
 ```
 
 Тома Docker: `postgres_data` (БД) и `models_cache` (модель эмбеддингов, ~1.2 GB,
@@ -101,13 +121,13 @@ nano /opt/movies/.env    # POSTGRES_PASSWORD и API_KEY: python3 -c "import secr
 
 ## 5. Первый деплой
 
-1. Смержить ветку в `main` → после CI запустится workflow **Deploy**
-   (или вручную: Actions → Deploy → Run workflow).
-2. **Образ в GHCR по умолчанию приватный** — после первой сборки открыть
-   GitHub → профиль → Packages → `movie_recommendations` → Package settings →
-   Change visibility → Public (репозиторий и так публичный). Затем перезапустить
-   упавший job `deploy`. Альтернатива — `docker login ghcr.io` на сервере с PAT
-   (`read:packages`).
+1. **Образ в GHCR по умолчанию приватный** — после первой сборки (подойдёт и
+   прогон на PR) открыть GitHub → профиль → Packages → `movie_recommendations` →
+   Package settings → Change visibility → Public (репозиторий и так публичный),
+   иначе сервер не сможет его скачать. Альтернатива — `docker login ghcr.io` на
+   сервере с PAT (`read:packages`).
+2. Смержить PR в `main` → workflow **CI/CD** соберёт, проверит и задеплоит
+   (повторить вручную: Actions → CI/CD → Run workflow на `main`).
 
 ## 6. Доступ к API и наполнение каталога
 
@@ -117,9 +137,17 @@ ssh -N -L 8000:127.0.0.1:8000 deploy@<IP>   # туннель, держать о�
 
 Swagger: http://localhost:8000/docs → **Authorize** → `API_KEY` из `/opt/movies/.env`.
 
-Первичное наполнение (как локально): `POST /update-movies`, затем
-`POST /update-movies-vectors` — на CPU сервера это порядка 1–2 ч, повторный запуск
-продолжает прерванное. Можно вместо этого перенести готовую локальную базу:
+Первичное наполнение:
+
+```bash
+# на сервере (deploy@): CSV -> таблица movie
+cd /opt/movies && docker compose run --rm api python -m apps.cli load-movies
+```
+
+Затем в Swagger `POST /update-movies-vectors` — векторизация идёт в фоне внутри `api`
+(та же загруженная модель, отдельный процесс на 4 GB RAM держать не стоит),
+прогресс — `GET /movies-vectors/status`. На CPU сервера это порядка 1–2 ч; прерванный
+запуск продолжается с места остановки. Можно вместо этого перенести готовую локальную базу:
 
 ```bash
 # локально
@@ -139,8 +167,12 @@ docker compose ps
 docker compose logs -f api
 docker compose restart api
 
-# откат на предыдущий образ (sha коммита из main)
-IMAGE_TAG=<sha> docker compose up -d
+cat .deployed-image   # что сейчас задеплоено
+
+# ручной откат на любой прошлый образ (тег sha-<commit> или @digest из GHCR)
+bash deploy.sh ghcr.io/ronikita9807/movie_recommendations:sha-<commit>
 ```
+
+Без `APP_IMAGE` compose берёт `:latest` — это последний успешно задеплоенный образ.
 
 Логи контейнеров ротируются (5 × 10 MB на сервис). Бэкапов БД пока нет.

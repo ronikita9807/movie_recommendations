@@ -262,10 +262,18 @@ uv run pytest -m "not integration"  # только unit, без Docker (~1.5 с)
 
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) на push в `main` и на pull request:
+GitHub Actions (`.github/workflows/pipeline.yml`, workflow **CI/CD**) на push в `main`
+и на pull request:
 
 - **lint** — `pre-commit run --all-files` (ruff, ruff format, mypy, pyright, `uv.lock`);
-- **test** — `pytest` целиком, включая интеграционные тесты в Docker.
+- **build** — образ собирается один раз (стадии `runtime` и `test` в `docker/Dockerfile`)
+  и пушится в GHCR с тегом `sha-<commit>`;
+- **test** — `pytest` целиком **внутри собранного образа**, включая интеграционные
+  тесты (Postgres + pgvector через testcontainers);
+- **smoke** — прод-compose (`deploy/compose.prod.yml`) с этим образом;
+- на `main` — **deploy** того же образа по digest и **promote** `:latest` (см. «Деплой»).
+
+Зависимости тестов — группа `test` в `pyproject.toml` (входит в `dev`).
 
 ## Docker
 
@@ -290,9 +298,9 @@ docker build -f docker/Dockerfile -t movies-recommendations .
 ## Деплой
 
 Прод — один сервер Hetzner Cloud с Docker Compose (`deploy/compose.prod.yml`).
-После зелёного CI на `main` workflow **Deploy** (`.github/workflows/deploy.yml`)
-собирает образ в GHCR и выкатывает его на сервер по SSH. API наружу не открыт —
-доступ через SSH-туннель. Настройка сервера и секретов — [deploy/README.md](deploy/README.md).
+После зелёных проверок на `main` workflow **CI/CD** выкатывает на сервер по SSH
+тот же образ, что прошёл тесты (по digest, без пересборки), с автооткатом, если новый
+API не поднялся. API наружу не открыт — доступ через SSH-туннель. Настройка сервера и секретов — [deploy/README.md](deploy/README.md).
 
 `GET /health` — публичная liveness-проверка (без ключа, вне OpenAPI), её используют
 healthcheck контейнера и деплой.

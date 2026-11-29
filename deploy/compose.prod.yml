@@ -19,9 +19,10 @@ x-app-env: &app-env
   MOVIES_DATA_DIR: /data
 
 x-app: &app
-  # IMAGE_TAG is set by the deploy workflow (commit SHA); `latest` is the last
-  # image built from main, so manual `docker compose up -d` runs the same code.
-  image: ghcr.io/ronikita9807/movie_recommendations:${IMAGE_TAG:-latest}
+  # APP_IMAGE is set by deploy/deploy.sh to the tested image pinned by digest.
+  # `latest` is moved to that digest only after a successful rollout, so a manual
+  # `docker compose up -d` runs the deployed version.
+  image: ${APP_IMAGE:-ghcr.io/ronikita9807/movie_recommendations:latest}
   logging: *logging
 
 services:
