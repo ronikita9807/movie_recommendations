@@ -1,5 +1,6 @@
 from dependency_injector import containers, providers
 
+from apps.movies.core.service.catalog_import_service import CatalogImportService
 from apps.movies.core.service.data_service import MoviesDataService
 from apps.movies.core.service.movie_vectors_generation_service import (
     MovieVectorsGenerationService,
@@ -9,6 +10,9 @@ from apps.movies.core.service.search_movie_by_description_service import (
     SearchMovieByDescriptionService,
 )
 from apps.movies.core.service.vectorization_job import VectorizationJob
+from apps.movies.infra.catalog.tmdb_catalog_source import (
+    create_tmdb_catalog_source,
+)
 from apps.movies.infra.embeddings.fastembed_vectorizer import (
     create_fastembed_vectorizer,
 )
@@ -114,6 +118,18 @@ class Container(containers.DeclarativeContainer):
     movies_data_service = providers.ThreadSafeSingleton(
         MoviesDataService, csv_path=settings.provided.movies_csv_path
     )
+    # Built on first use only (CLI import-tmdb): fails there if the token is unset.
+    catalog_source = providers.ThreadSafeSingleton(
+        create_tmdb_catalog_source,
+        token=providers.Callable(
+            lambda settings: (
+                settings.tmdb_api_token.get_secret_value()
+                if settings.tmdb_api_token
+                else None
+            ),
+            settings,
+        ),
+    )
     vector_representation_service = providers.ThreadSafeSingleton(
         create_fastembed_vectorizer, cache_dir=settings.provided.models_cache_dir
     )
@@ -160,5 +176,11 @@ class Container(containers.DeclarativeContainer):
         WatchlistService,
         watchlist_repo=watchlist_repo,
         reviews_repo=reviews_repo,
+        transactions=db,
+    )
+    catalog_import_service = providers.Singleton(
+        CatalogImportService,
+        catalog_source=catalog_source,
+        movies_repo=movies_repo,
         transactions=db,
     )

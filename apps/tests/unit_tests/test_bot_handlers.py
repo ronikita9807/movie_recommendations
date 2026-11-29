@@ -34,6 +34,13 @@ MOVIE = {
     "genre": "drama",
     "wikiPage": "https://en.wikipedia.org/wiki/Titanic",
     "plot": "A ship.",
+    "kind": "movie",
+    "titleRu": None,
+    "overviewRu": None,
+    "tmdbId": None,
+    "imdbId": None,
+    "tmdbRating": None,
+    "seasonsCount": None,
 }
 
 

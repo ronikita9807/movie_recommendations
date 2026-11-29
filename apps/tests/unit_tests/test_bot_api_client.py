@@ -19,6 +19,13 @@ MOVIE = {
     "genre": "drama",
     "wikiPage": "https://en.wikipedia.org/wiki/Titanic",
     "plot": "A ship.",
+    "kind": "movie",
+    "titleRu": None,
+    "overviewRu": None,
+    "tmdbId": None,
+    "imdbId": None,
+    "tmdbRating": None,
+    "seasonsCount": None,
 }
 
 
@@ -86,7 +93,9 @@ def test_set_status_sends_camel_case_body() -> None:
             200,
             json={
                 "movieId": str(movie_id),
+                "kind": "movie",
                 "title": "Titanic",
+                "titleRu": None,
                 "releaseYear": 1997,
                 "genre": "drama",
                 "status": "watching",

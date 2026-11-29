@@ -4,8 +4,9 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from uuid import UUID
 
-from apps.movies.core.domain.movie import Movie
+from apps.movies.core.domain.movie import Movie, TitleKind
 from apps.movies.core.domain.movie_vector import MovieVector
+from apps.movies.core.ports.dto.catalog_title import CatalogTitle
 from apps.movies.core.ports.dto.movie import MovieDTO, MovieShortDTO
 from apps.reviews.core.domain.review import Review
 from apps.shared.core.exceptions import (
@@ -86,6 +87,29 @@ class InMemoryMoviesRepository:
     def save(self, movies: list[Movie]) -> None:
         assert self._transactions.active, "save() must run inside a transaction"
         self.movies.update({movie.movie_id: movie for movie in movies})
+
+    def update(self, movies: list[Movie]) -> None:
+        assert self._transactions.active, "update() must run inside a transaction"
+        for movie in movies:
+            assert movie.movie_id in self.movies, "update() of an unknown movie"
+            self.movies[movie.movie_id] = movie
+
+    def get_many(self, movie_ids: list[UUID]) -> list[Movie]:
+        return [self.movies[i].model_copy() for i in movie_ids if i in self.movies]
+
+    def get_by_tmdb_ids(self, kind: TitleKind, tmdb_ids: list[int]) -> list[Movie]:
+        return [
+            movie.model_copy()
+            for movie in self.movies.values()
+            if movie.kind is kind and movie.tmdb_id in tmdb_ids
+        ]
+
+    def unlinked_title_keys(self) -> list[tuple[UUID, str, int]]:
+        return [
+            (movie.movie_id, movie.title, movie.release_year)
+            for movie in self.movies.values()
+            if movie.kind is TitleKind.MOVIE and movie.tmdb_id is None
+        ]
 
     def delete(self) -> None:
         self.movies.clear()
@@ -248,3 +272,47 @@ class InMemoryWatchlistRepository:
     def delete_one(self, user_id: UUID, movie_id: UUID) -> bool:
         assert self._transactions.active, "delete_one() must run inside a transaction"
         return self.entries.pop((user_id, movie_id), None) is not None
+
+
+def catalog_title(
+    tmdb_id: int,
+    title: str,
+    year: int = 2000,
+    kind: TitleKind = TitleKind.MOVIE,
+    **overrides: object,
+) -> CatalogTitle:
+    """A TMDB title with plausible defaults; `overrides` replace any field."""
+    fields: dict[str, object] = {
+        "kind": kind,
+        "tmdb_id": tmdb_id,
+        "title": title,
+        "original_title": title,
+        "release_year": year,
+        "overview": f"{title} overview",
+        "title_ru": None,
+        "overview_ru": None,
+        "genres": ["Drama"],
+        "directors": ["Someone"],
+        "cast": ["Actor"],
+        "imdb_id": None,
+        "rating": 7.5,
+        "votes": 1000,
+        "seasons_count": 3 if kind is TitleKind.SERIES else None,
+    }
+    return CatalogTitle.model_validate({**fields, **overrides})
+
+
+class FakeCatalogSource:
+    """CatalogSource over a fixed list of titles; the list order is popularity."""
+
+    def __init__(self, titles: list[CatalogTitle]) -> None:
+        self.titles = titles
+
+    def popular_ids(self, kind: TitleKind, limit: int) -> list[int]:
+        return [t.tmdb_id for t in self.titles if t.kind is kind][:limit]
+
+    def fetch_titles(
+        self, kind: TitleKind, tmdb_ids: Sequence[int]
+    ) -> Iterator[CatalogTitle]:
+        wanted = set(tmdb_ids)
+        return iter(t for t in self.titles if t.kind is kind and t.tmdb_id in wanted)

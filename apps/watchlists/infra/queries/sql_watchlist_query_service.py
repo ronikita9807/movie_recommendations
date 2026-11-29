@@ -2,6 +2,7 @@ from uuid import UUID
 
 from sqlalchemy import Row, Select, and_, case, func, select
 
+from apps.movies.core.domain.movie import TitleKind
 from apps.movies.infra.persistence.database.movie.movie import MovieRow
 from apps.reviews.infra.persistence.database.review.review import ReviewRow
 from apps.shared.infra.persistence.database.session import DatabaseSessionManager
@@ -88,7 +89,9 @@ def _to_dto(row: Row[*_ItemColumns]) -> WatchlistItemDTO:
     score: int | None = row[2]
     return WatchlistItemDTO(
         movie_id=movie.movie_id,
+        kind=TitleKind(movie.kind),
         title=movie.title,
+        title_ru=movie.title_ru,
         release_year=movie.release_year,
         genre=movie.genre,
         status=WatchStatus(entry.status),
