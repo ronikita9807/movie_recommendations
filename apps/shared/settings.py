@@ -5,6 +5,7 @@ from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_DATA_DIR = Path(__file__).resolve().parents[1] / "movies/core/service/data"
+_DEFAULT_MODELS_DIR = Path.home() / ".cache" / "movies-recommendations" / "models"
 
 
 class DatabaseSettings(BaseSettings):
@@ -22,16 +23,15 @@ class Settings(DatabaseSettings):
     # Required: clients must send it in the X-API-Key header. Short or empty keys
     # are rejected at startup.
     api_key: Annotated[SecretStr, Field(min_length=16)]
-    # Directory with movies_dataset.csv and GoogleNews-vectors-negative300.bin
+    # Directory with movies_dataset.csv
     movies_data_dir: Path = _DEFAULT_DATA_DIR
+    # Where the embedding model (~1.2 GB) is downloaded on first use; must be
+    # writable and persistent, otherwise the model is downloaded again.
+    models_cache_dir: Path = _DEFAULT_MODELS_DIR
 
     @property
     def movies_csv_path(self) -> Path:
         return self.movies_data_dir / "movies_dataset.csv"
-
-    @property
-    def word2vec_path(self) -> Path:
-        return self.movies_data_dir / "GoogleNews-vectors-negative300.bin"
 
 
 # Required fields are read from the environment / .env by BaseSettings;

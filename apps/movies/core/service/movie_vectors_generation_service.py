@@ -6,7 +6,8 @@ from apps.movies.core.ports.requires.movie_vectors_repo import MovieVectorsRepos
 from apps.movies.core.ports.requires.text_vectorizer import TextVectorizer
 from apps.shared.core.ports.transactions import TransactionManager
 
-BATCH_SIZE = 100
+# Movies per write transaction (and per vectorizer call).
+BATCH_SIZE = 256
 
 
 class MovieVectorsGenerationService:
@@ -24,20 +25,18 @@ class MovieVectorsGenerationService:
 
     def create_vectorized_representation(self) -> None:
         # Only movies without a vector are processed, so a repeated run is a
-        # no-op and an interrupted one (the full run takes ~30 min) resumes.
+        # no-op and an interrupted one (a full run takes hours on a CPU) resumes.
         # Vectorization is CPU-bound and slow: compute each batch outside of any
         # transaction and write it in its own short one, so no DB connection is
         # held while the model is running.
         movies = self._movies_query_service.get_movies_without_vectors()
         for movies_batch in batched(movies, BATCH_SIZE, strict=False):
+            embeddings = self._vector_representation_service.embed_documents(
+                [movie.plot for movie in movies_batch]
+            )
             vectors = [
-                MovieVector(
-                    movie_id=movie.movie_id,
-                    vector=self._vector_representation_service.get_representation(
-                        movie.plot
-                    ),
-                )
-                for movie in movies_batch
+                MovieVector(movie_id=movie.movie_id, vector=embedding)
+                for movie, embedding in zip(movies_batch, embeddings, strict=True)
             ]
             with self._transactions.transaction():
                 self._movie_vectors_repo.save(vectors)

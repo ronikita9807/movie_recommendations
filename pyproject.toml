@@ -2,20 +2,18 @@
 name = "movies-recommendations"
 version = "0.1.0"
 description = "FastAPI service for searching and recommending movies by plot description"
-requires-python = ">=3.13,<3.14"  # gensim has no Python 3.14 wheels yet
+requires-python = ">=3.13,<3.14"  # one tested version; bump together with Docker/CI
 # Direct dependencies only; exact versions (incl. transitive) are pinned in uv.lock.
 dependencies = [
     "alembic>=1.20.1",
     "dependency-injector>=4.49.1",
-    "en-core-web-sm",
     "fastapi>=0.165.0",
-    "gensim>=4.4",
+    "fastembed>=0.9.1",
     "numpy>=2",
     "pgvector>=0.5.1",
     "psycopg2-binary>=2.9.13",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
-    "spacy>=3.8",
     "sqlalchemy>=2.1",
     "uvicorn>=0.55.0",
 ]
@@ -33,9 +31,6 @@ dev = [
 
 [tool.uv]
 package = false  # application, not a library: don't build/install the project itself
-
-[tool.uv.sources]
-en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
 
 [tool.ruff]
 target-version = "py313"
@@ -79,7 +74,7 @@ show_error_codes = true
 pretty = true
 
 [[tool.mypy.overrides]]
-module = ["gensim.*", "dependency_injector.*"]
+module = ["dependency_injector.*"]
 ignore_missing_imports = true
 
 [tool.pyright]

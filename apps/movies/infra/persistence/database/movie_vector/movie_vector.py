@@ -4,9 +4,11 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import ForeignKey, Index
 from sqlalchemy.orm import Mapped, mapped_column
 
+from apps.movies.infra.embeddings.fastembed_vectorizer import DIMENSIONS
 from apps.shared.infra.persistence.database.base import Base
 
-VECTOR_DIMENSIONS = 300  # GoogleNews word2vec size
+# Must match the column in the latest migration (alembic check / tests verify it).
+VECTOR_DIMENSIONS = DIMENSIONS
 
 
 class MovieVectorRow(Base):

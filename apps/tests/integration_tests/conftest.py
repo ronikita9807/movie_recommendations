@@ -13,6 +13,9 @@ from testcontainers.community.postgres import PostgresContainer
 from testcontainers.core.docker_client import DockerClient
 
 from apps.dependencies import Container
+from apps.movies.infra.persistence.database.movie_vector.movie_vector import (
+    VECTOR_DIMENSIONS,
+)
 from apps.routers.api.security import API_KEY_HEADER
 from apps.shared.settings import Settings
 from apps.tests.fakes import FakeMoviesSource, KeywordVectorizer
@@ -73,7 +76,7 @@ def app_container(database_url: str) -> Iterator[Container]:
     settings = Settings(database_url=database_url, api_key=SecretStr(API_KEY))
     container.settings.override(providers.Object(settings))
     container.vector_representation_service.override(
-        providers.Object(KeywordVectorizer(KEYWORDS, dimensions=300))
+        providers.Object(KeywordVectorizer(KEYWORDS, dimensions=VECTOR_DIMENSIONS))
     )
     container.movies_data_service.override(providers.Object(FakeMoviesSource(MOVIES)))
     container.reset_singletons()

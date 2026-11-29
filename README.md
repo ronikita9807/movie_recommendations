@@ -1,7 +1,8 @@
 # Movies Recommendations
 
 FastAPI-сервис для поиска фильмов по названию и по смысловому описанию сюжета
-(семантический поиск по эмбеддингам). Есть заготовка под пользователей и отзывы,
+(семантический поиск по эмбеддингам). Описание можно писать по-русски или
+по-английски (модель мультиязычная, сюжеты в датасете — на английском). Есть заготовка под пользователей и отзывы,
 на основе которых в будущем планируется персональная рекомендация.
 
 ## Стек
@@ -12,17 +13,40 @@ FastAPI-сервис для поиска фильмов по названию и
 - SQLAlchemy 2 + Alembic
 - dependency-injector (DI-контейнер)
 - Pydantic 2
-- spaCy (`en_core_web_sm`, лемматизация) + gensim (Word2Vec GoogleNews, 300-мерные вектора)
+- [fastembed](https://github.com/qdrant/fastembed) (ONNX Runtime, без torch) + модель
+  [`google/embeddinggemma-300m`](https://huggingface.co/google/embeddinggemma-300m), 768-мерные вектора
 
 ## Как работает поиск по описанию
 
 1. `POST /update-movies` читает CSV с датасетом и сохраняет фильмы в таблицу `movie`.
-2. `POST /update-movies-vectors` для каждого фильма лемматизирует сюжет (spaCy),
-   убирает стоп-слова и пунктуацию, усредняет Word2Vec-вектора слов и сохраняет
-   результат в `movie_vector.vector` (`vector(300)`).
-3. `GET /movies/by_description/{description}` строит такой же вектор для запроса
-   и ищет 10 ближайших фильмов оператором `<=>` (cosine distance) по HNSW-индексу
-   `vector_cosine_ops` (приближённый поиск, recall@10 ≈ 96% на этом датасете).
+2. `POST /update-movies-vectors` считает эмбеддинг сюжета каждого фильма моделью
+   EmbeddingGemma (первые 512 токенов сюжета, префикс документа
+   `title: none | text: `) и сохраняет его в `movie_vector.vector` (`vector(768)`).
+3. `GET /movies/by_description/{description}` считает эмбеддинг запроса (префикс
+   `task: search result | query: `) и ищет 10 ближайших фильмов оператором `<=>`
+   (cosine distance) по HNSW-индексу `vector_cosine_ops` с `hnsw.ef_search = 400`
+   (по умолчанию 40 находит лишь ~85% настоящего топ-10, 400 — 99%, ~4 мс).
+
+### Выбор модели
+
+Модель выбрана замером: 30 описаний известных фильмов своими словами (на
+английском и те же на русском), поиск среди сюжетов датасета, метрики — доля
+запросов, где нужный фильм первый (hit@1) / в топ-10 (hit@10), и MRR.
+
+| Модель | EN hit@10 | EN MRR | RU hit@10 | RU MRR |
+|--------|-----------|--------|-----------|--------|
+| word2vec GoogleNews (прежняя) | 47%¹ | 0.24¹ | — | — |
+| bge-small-en-v1.5 | 87% | 0.72 | 0% | 0.00 |
+| paraphrase-multilingual-MiniLM-L12-v2 | 60% | 0.42 | 50% | 0.30 |
+| multilingual-e5-large | 87% | 0.69 | 70% | 0.38 |
+| **embeddinggemma-300m** (512 токенов) | **100%** | **0.93** | **93%** | **0.83** |
+
+Подвыборка: 30 целевых фильмов + 5000 случайных; ¹ — на всём каталоге (34 886),
+там цифры ниже. На всём каталоге через API embeddinggemma даёт: EN — hit@1 67%,
+hit@10 97%; RU — hit@1 60%, hit@10 83% (word2vec: EN hit@1 13%, hit@10 47%).
+Запрос — ~40–50 мс. Сюжеты обрезаются до 512 токенов: качество как при 2048, а расчёт
+всего каталога в ~5 раз быстрее и требует в ~4 раза меньше памяти. Размерность 768:
+укороченные (Matryoshka) 512/256 заметно хуже на русских запросах.
 
 ## Структура проекта
 
@@ -36,8 +60,9 @@ apps/
 │   ├── core/
 │   │   ├── domain/      # доменные модели (pydantic)
 │   │   ├── ports/       # протоколы репозиториев/query-сервисов, DTO
-│   │   └── service/     # бизнес-логика + data/ с датасетом и w2v-моделью
+│   │   └── service/     # бизнес-логика + data/ с датасетом
 │   └── infra/
+│       ├── embeddings/  # TextVectorizer на fastembed (EmbeddingGemma)
 │       ├── persistence/ # ORM-модели, (де)сериализаторы, SQL-репозитории
 │       └── queries/     # SQL query-сервисы (чтение)
 ├── users/               # то же для пользователей
@@ -62,8 +87,8 @@ uv sync              # создаст .venv (Python 3.13) и поставит ru
 uv sync --no-dev     # только runtime (так ставится в Docker)
 ```
 
-Модель spaCy `en_core_web_sm` ставится как обычная зависимость, отдельный
-`spacy download` не нужен. Драйвер БД — `psycopg2-binary`.
+Модель эмбеддингов (~1.2 GB) скачивается с Hugging Face при первом обращении к
+поиску или векторизации и кэшируется в `MODELS_CACHE_DIR`. Драйвер БД — `psycopg2-binary`.
 
 Работа с зависимостями:
 
@@ -81,7 +106,8 @@ uv lock --upgrade-package <package>   # обновить один пакет
 |------------|-------------|----------|
 | `DATABASE_URL` | да | `postgresql+psycopg2://user:password@host:port/db`; используется и приложением, и Alembic |
 | `API_KEY` | да | ключ доступа к API, ≥ 16 символов; клиенты передают его в заголовке `X-API-Key` |
-| `MOVIES_DATA_DIR` | нет | папка с CSV и Word2Vec, по умолчанию `apps/movies/core/service/data` |
+| `MOVIES_DATA_DIR` | нет | папка с CSV, по умолчанию `apps/movies/core/service/data` |
+| `MODELS_CACHE_DIR` | нет | куда скачивается модель эмбеддингов, по умолчанию `~/.cache/movies-recommendations/models` |
 
 Для локального запуска:
 
@@ -91,15 +117,12 @@ cp .env.example .env
 
 ## Данные
 
-Файлы данных не хранятся в git и не попадают в Docker-образ, их нужно скачать
-вручную и положить в `apps/movies/core/service/data/` (или в `MOVIES_DATA_DIR`):
+Датасет не хранится в git и не попадает в Docker-образ: скачайте
+[Wikipedia Movie Plots](https://www.kaggle.com/datasets/jrobischon/wikipedia-movie-plots)
+и положите как `apps/movies/core/service/data/movies_dataset.csv` (или в
+`MOVIES_DATA_DIR`). Имя файла должно совпадать в точности.
 
-| Файл | Источник |
-|------|----------|
-| `movies_dataset.csv` | https://www.kaggle.com/datasets/jrobischon/wikipedia-movie-plots |
-| `GoogleNews-vectors-negative300.bin` (~3.4 GB) | https://www.kaggle.com/datasets/leadbest/googlenewsvectorsnegative300 |
-
-Имена файлов должны совпадать в точности (регистр важен).
+Файл `GoogleNews-vectors-negative300.bin` прежней модели больше не нужен — его можно удалить.
 
 ## База данных
 
@@ -144,24 +167,27 @@ uv run uvicorn apps.main:app --reload
 
 - Swagger: http://localhost:8000/docs (кастомный — http://localhost:8000/ui)
 - Первичное наполнение: `POST /update-movies`, затем `POST /update-movies-vectors`.
-- После обновления spaCy / модели `en_core_web_sm` / gensim / numpy вектора нужно
-  пересчитать (`DELETE /movies-vectors`, затем `POST /update-movies-vectors`, ~15 мин):
-  лемматизация меняется между версиями, и смешивать старые и новые вектора нельзя.
+- После смены модели эмбеддингов (или её параметров в
+  `apps/movies/infra/embeddings/fastembed_vectorizer.py`) вектора нужно пересчитать:
+  `DELETE /movies-vectors`, затем `POST /update-movies-vectors`. Смешивать вектора
+  разных моделей нельзя. Миграция `f7c2a9d3b1e5` (переход с word2vec) удаляет
+  старые вектора сама.
 - Все эндпоинты API требуют заголовок `X-API-Key: <API_KEY>` (иначе 401). Swagger
   (`/docs`, `/ui`) открыт: ключ вводится через кнопку **Authorize**.
 - JSON — camelCase (`userId`, `movieId`, `releaseYear`…). Ошибки: `{"detail": "..."}`,
   401 — нет или неверный API-ключ, 404 — не найдено, 400 — уже существует,
   409 — конфликт состояния, 422 — невалидный ввод.
 
-> Загрузка Word2Vec-модели занимает заметное время и ~3.5 GB памяти — она
-> происходит при первом обращении к сервису векторизации.
+> Модель загружается при первом обращении к поиску по описанию или к векторизации
+> (в первый раз ещё и скачивается, ~1.2 GB). Поиск по готовым векторам — десятки
+> миллисекунд на запрос.
 
 ## API
 
 | Метод | Путь | Описание |
 |-------|------|----------|
 | POST | `/update-movies` | Загрузить фильмы из CSV в БД (один раз; если каталог уже загружен — 409) |
-| POST | `/update-movies-vectors` | Сгенерировать эмбеддинги для фильмов без них (повторный запуск безопасен, ~30 мин на весь каталог) |
+| POST | `/update-movies-vectors` | Сгенерировать эмбеддинги для фильмов без них (повторный запуск безопасен и продолжает прерванный; весь каталог — ~1–1.5 ч на CPU, ~2 GB памяти) |
 | DELETE | `/movies` | Удалить все фильмы (каскадно удаляет отзывы) |
 | DELETE | `/movies-vectors` | Удалить все эмбеддинги |
 | GET | `/movies/by_name/{name}` | Поиск по подстроке в названии |
@@ -208,15 +234,15 @@ uv run pytest                       # все тесты (~5 с)
 uv run pytest -m "not integration"  # только unit, без Docker (~1.5 с)
 ```
 
-- **Unit** (`apps/tests/unit_tests`) — без БД и без модели на 3.4 GB: сервисы на
-  in-memory фейках портов (`apps/tests/fakes.py`), `VectorRepresentationService` —
-  на крошечной сгенерированной word2vec-модели и настоящем spaCy,
+- **Unit** (`apps/tests/unit_tests`) — без БД и без скачивания модели: сервисы на
+  in-memory фейках портов (`apps/tests/fakes.py`), `FastEmbedVectorizer` — на
+  фейковой модели (префиксы, порядок, обрезка размерности и нормализация),
   `DatabaseSessionManager` — на SQLite, контракт OpenAPI (summary у каждой операции,
   примеры проходят валидацию своих моделей).
 - **Integration** (`apps/tests/integration_tests`, маркер `integration`) — настоящий
   PostgreSQL + pgvector в Docker через [testcontainers](https://testcontainers.com/):
   миграции (upgrade → downgrade → upgrade, модели совпадают со схемой) и API через
-  `TestClient` с подменой word2vec и датасета фейками. Нужен запущенный Docker;
+  `TestClient` с подменой модели эмбеддингов и датасета фейками. Нужен запущенный Docker;
   без него эти тесты пропускаются (skip), а не падают.
 
 `.env` для тестов не нужен: БД поднимается в контейнере.
@@ -239,9 +265,8 @@ docker compose up --build
 - `db` — PostgreSQL 17 + pgvector, данные в томе `postgres_data_pg17`;
 - `migrate` — одноразовый `alembic upgrade head`, стартует после готовности БД;
 - `api` — `uvicorn` на порту `API_PORT` (по умолчанию 8000), стартует после
-  успешных миграций; папка с данными монтируется с хоста в `/data` (read-only).
-
-Контейнеру API нужно ~4 GB памяти после загрузки Word2Vec.
+  успешных миграций; папка с данными монтируется с хоста в `/data` (read-only),
+  модель эмбеддингов скачивается при первом обращении в том `models_cache`.
 
 Только образ:
 

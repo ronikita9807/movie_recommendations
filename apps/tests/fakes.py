@@ -1,6 +1,6 @@
 """In-memory fakes implementing the ports, for service tests without a DB."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from uuid import UUID
 
@@ -29,7 +29,7 @@ class FakeTransactionManager:
 
 
 class KeywordVectorizer:
-    """Deterministic stand-in for word2vec: one dimension per known keyword.
+    """Deterministic stand-in for the embedding model: one dimension per keyword.
 
     A constant component keeps every vector non-zero (cosine distance to a zero
     vector is undefined).
@@ -39,7 +39,13 @@ class KeywordVectorizer:
         self._keywords = keywords
         self._dimensions = dimensions
 
-    def get_representation(self, text: str) -> list[float]:
+    def embed_query(self, text: str) -> list[float]:
+        return self._vectorize(text)
+
+    def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
+        return [self._vectorize(text) for text in texts]
+
+    def _vectorize(self, text: str) -> list[float]:
         vector = [0.0] * self._dimensions
         words = text.lower().split()
         for index, keyword in enumerate(self._keywords):
