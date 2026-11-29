@@ -286,3 +286,13 @@ docker compose up --build
 ```bash
 docker build -f docker/Dockerfile -t movies-recommendations .
 ```
+
+## Деплой
+
+Прод — один сервер Hetzner Cloud с Docker Compose (`deploy/compose.prod.yml`).
+После зелёного CI на `main` workflow **Deploy** (`.github/workflows/deploy.yml`)
+собирает образ в GHCR и выкатывает его на сервер по SSH. API наружу не открыт —
+доступ через SSH-туннель. Настройка сервера и секретов — [deploy/README.md](deploy/README.md).
+
+`GET /health` — публичная liveness-проверка (без ключа, вне OpenAPI), её используют
+healthcheck контейнера и деплой.
