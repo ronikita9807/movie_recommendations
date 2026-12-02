@@ -27,8 +27,8 @@ from apps.watchlists.core.ports.requires.title_extractor import (
 
 logger = logging.getLogger(__name__)
 
-# A list longer than this is cut: the bot shows every title.
-MAX_TITLES = 200
+# A list longer than this is cut (a 4096-character message rarely has more).
+MAX_TITLES = 400
 # Catalog titles fetched per query; exact ones are among the most similar.
 CANDIDATES_PER_QUERY = 10
 # Shown to the user to choose from when the match is not certain.

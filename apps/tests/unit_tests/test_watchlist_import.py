@@ -307,3 +307,13 @@ def test_add_many_adds_new_and_skips_existing_and_repeated() -> None:
     assert (result.added, result.skipped) == (1, 1)
     assert watchlist.entries[(USER_ID, existing)].status is WatchStatus.WATCHED
     assert watchlist.entries[(USER_ID, new)].status is WatchStatus.PLANNED
+
+
+def test_preview_long_list_keeps_up_to_400_titles() -> None:
+    titles = [ExtractedTitle(f"Unknown {n}") for n in range(450)]
+    service, imports = _service(_llm(*titles), catalog=[])
+
+    preview = service.preview(USER_ID, "x")
+
+    assert len(preview.items) == 400
+    assert imports.imports[0].titles_count == 450

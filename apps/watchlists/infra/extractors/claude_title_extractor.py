@@ -19,9 +19,10 @@ from apps.watchlists.core.ports.requires.title_extractor import (
 
 logger = logging.getLogger(__name__)
 
-# 4096 characters of input are up to ~200 titles; with Cyrillic and the
-# JSON keys that is ~8-10k output tokens. Above ~21k the SDK requires streaming.
-MAX_OUTPUT_TOKENS = 16000
+# ~43 output tokens per title (Cyrillic + JSON keys, measured): the import
+# cap of 400 titles (MAX_TITLES) needs ~17k. Non-streaming calls are allowed up
+# to ~21k by the SDK. A longer answer is cut and the line parser is used.
+MAX_OUTPUT_TOKENS = 20000
 # A long list takes tens of seconds to generate. The bot waits for the whole
 # import up to IMPORT_TIMEOUT_SECONDS (apps/bot/api_client.py).
 TIMEOUT_SECONDS = 90.0
