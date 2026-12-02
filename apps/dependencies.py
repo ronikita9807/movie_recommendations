@@ -1,6 +1,9 @@
+from collections.abc import Callable
+
 from dependency_injector import containers, providers
 
 from apps.movies.core.service.catalog_import_service import CatalogImportService
+from apps.movies.core.service.catalog_lookup_service import CatalogLookupService
 from apps.movies.core.service.data_service import MoviesDataService
 from apps.movies.core.service.movie_vectors_generation_service import (
     MovieVectorsGenerationService,
@@ -8,6 +11,9 @@ from apps.movies.core.service.movie_vectors_generation_service import (
 from apps.movies.core.service.movies_save_service import MoviesSaveService
 from apps.movies.core.service.search_movie_by_description_service import (
     SearchMovieByDescriptionService,
+)
+from apps.movies.core.service.search_movie_by_name_service import (
+    SearchMovieByNameService,
 )
 from apps.movies.core.service.vectorization_job import VectorizationJob
 from apps.movies.infra.catalog.tmdb_catalog_source import (
@@ -71,6 +77,12 @@ from apps.watchlists.infra.queries.sql_title_match_query_service import (
 from apps.watchlists.infra.queries.sql_watchlist_query_service import (
     PostgreSQLWatchlistQueryService,
 )
+
+
+def _optional(
+    enabled: bool, factory: Callable[[], CatalogLookupService]
+) -> CatalogLookupService | None:
+    return factory() if enabled else None
 
 
 class Container(containers.DeclarativeContainer):
@@ -203,6 +215,29 @@ class Container(containers.DeclarativeContainer):
         movies_repo=movies_repo,
         transactions=db,
     )
+    # Titles we do not have are looked up in TMDB on demand; needs the token.
+    catalog_lookup_enabled = providers.Callable(
+        lambda settings: settings.tmdb_api_token is not None, settings
+    )
+    catalog_lookup_service = providers.Singleton(
+        _optional,
+        enabled=catalog_lookup_enabled,
+        # Factory: called once by the Singleton above, so resetting that one
+        # drops the service with its lookup cache.
+        factory=providers.Factory(
+            CatalogLookupService,
+            catalog_source=catalog_source,
+            movies_repo=movies_repo,
+            catalog_import_service=catalog_import_service,
+            transactions=db,
+            on_titles_added=vectorization_job.provided.start,
+        ).provider,
+    )
+    search_movie_by_name_service = providers.Singleton(
+        SearchMovieByNameService,
+        movies_query_service=movies_query_service,
+        title_lookup=catalog_lookup_service,
+    )
     # None without ANTHROPIC_API_KEY: imports parse the text line by line.
     llm_title_extractor = providers.Singleton(
         create_claude_title_extractor,
@@ -224,4 +259,5 @@ class Container(containers.DeclarativeContainer):
         text_imports_repo=text_imports_repo,
         transactions=db,
         llm_imports_per_day=settings.provided.llm_imports_per_day,
+        title_lookup=catalog_lookup_service,
     )

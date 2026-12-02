@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from apps.movies.core.domain.title_key import title_key
+from apps.movies.core.ports.requires.title_lookup import TitleLookup
 from apps.shared.core.ports.transactions import TransactionManager
 from apps.watchlists.core.domain.text_import import Extractor, TextImport
 from apps.watchlists.core.ports.dto.text_import import (
@@ -27,8 +28,8 @@ from apps.watchlists.core.ports.requires.title_extractor import (
 
 logger = logging.getLogger(__name__)
 
-# A list longer than this is cut: the bot shows every title.
-MAX_TITLES = 200
+# A list longer than this is cut (a 4096-character message rarely has more).
+MAX_TITLES = 400
 # Catalog titles fetched per query; exact ones are among the most similar.
 CANDIDATES_PER_QUERY = 10
 # Shown to the user to choose from when the match is not certain.
@@ -51,6 +52,8 @@ class WatchlistImportService:
         llm_extractor: TitleExtractor | None,
         line_extractor: TitleExtractor,
         title_match_query_service: TitleMatchQueryService,
+        # None without a TMDB token: our catalog only.
+        title_lookup: TitleLookup | None,
         text_imports_repo: TextImportsRepository,
         transactions: TransactionManager,
         llm_imports_per_day: int,
@@ -59,6 +62,7 @@ class WatchlistImportService:
         self._llm = llm_extractor
         self._lines = line_extractor
         self._matches = title_match_query_service
+        self._lookup = title_lookup
         self._imports = text_imports_repo
         self._transactions = transactions
         self._llm_limit = llm_imports_per_day
@@ -100,10 +104,11 @@ class WatchlistImportService:
     def _match_all(
         self, user_id: UUID, titles: Sequence[ExtractedTitle]
     ) -> list[ImportItemDTO]:
+        matches = [match_title(title, self._candidates(title)) for title in titles]
+        self._add_missing_from_catalog(titles, matches)
         resolved: list[tuple[ExtractedTitle, MatchStatus, list[TitleCandidateDTO]]] = []
         seen: set[UUID] = set()
-        for title in titles:
-            status, candidates = match_title(title, self._candidates(title))
+        for title, (status, candidates) in zip(titles, matches, strict=True):
             if status is MatchStatus.MATCHED:
                 if candidates[0].movie_id in seen:
                     continue  # the same title twice in the list
@@ -122,6 +127,32 @@ class WatchlistImportService:
             )
             for title, status, candidates in resolved
         ]
+
+    def _add_missing_from_catalog(
+        self,
+        titles: Sequence[ExtractedTitle],
+        matches: list[tuple[MatchStatus, list[TitleCandidateDTO]]],
+    ) -> None:
+        """Titles found only approximately or not at all are looked up in the
+        external catalog; if something was added, they are matched again."""
+        missing = [
+            index
+            for index, (status, candidates) in enumerate(matches)
+            if status is MatchStatus.NOT_FOUND
+            or not any(is_exact(titles[index], c) for c in candidates)
+        ]
+        if self._lookup is None or not missing:
+            return
+        queries = [
+            query
+            for index in missing
+            for query in (titles[index].original_title, titles[index].title)
+            if query
+        ]
+        if self._lookup.lookup(queries) == 0:
+            return
+        for index in missing:
+            matches[index] = match_title(titles[index], self._candidates(titles[index]))
 
     def _candidates(self, title: ExtractedTitle) -> list[TitleCandidateDTO]:
         queries = [title.title]
@@ -142,12 +173,7 @@ def match_title(
     `candidates` come most similar first. Exact matches (by title_key, original
     or Russian title) win; the year and kind narrow them down only when some
     candidates fit, because the extractor can be wrong about them."""
-    keys = {title_key(t) for t in (title.title, title.original_title) if t} - {""}
-    exact = [
-        c
-        for c in candidates
-        if title_key(c.title) in keys or (c.title_ru and title_key(c.title_ru) in keys)
-    ]
+    exact = [c for c in candidates if is_exact(title, c)]
     if title.kind is not None:
         exact = _prefer(exact, lambda c: c.kind is title.kind)
     if title.year is not None:
@@ -164,6 +190,14 @@ def match_title(
     if candidates:
         return MatchStatus.AMBIGUOUS, list(candidates[:MAX_CHOICES])
     return MatchStatus.NOT_FOUND, []
+
+
+def is_exact(title: ExtractedTitle, candidate: TitleCandidateDTO) -> bool:
+    """Same title (original or Russian) ignoring case and punctuation."""
+    keys = {title_key(t) for t in (title.title, title.original_title) if t} - {""}
+    return title_key(candidate.title) in keys or (
+        candidate.title_ru is not None and title_key(candidate.title_ru) in keys
+    )
 
 
 def _prefer(

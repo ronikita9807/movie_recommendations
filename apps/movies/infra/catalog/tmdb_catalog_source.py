@@ -19,7 +19,10 @@ import httpx
 
 from apps.movies.core.domain.movie import TitleKind
 from apps.movies.core.ports.dto.catalog_title import CatalogTitle
-from apps.movies.core.ports.requires.catalog_source import CatalogSource
+from apps.movies.core.ports.requires.catalog_source import (
+    CatalogSource,
+    CatalogSourceUnavailableError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +34,7 @@ WORKERS = 8
 MAX_RETRIES = 5
 
 _API_PATH = {TitleKind.MOVIE: "movie", TitleKind.SERIES: "tv"}
+_KIND_BY_MEDIA_TYPE = {path: kind for kind, path in _API_PATH.items()}
 _EXPORT_NAME = {TitleKind.MOVIE: "movie_ids", TitleKind.SERIES: "tv_series_ids"}
 
 
@@ -62,6 +66,25 @@ class TmdbCatalogSource(CatalogSource):
                 if title is not None:
                     yield title
 
+    def search(
+        self, queries: Sequence[str], per_query: int
+    ) -> list[tuple[TitleKind, int]]:
+        with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+            found = pool.map(lambda query: self._search(query, per_query), queries)
+            return list(dict.fromkeys(item for items in found for item in items))
+
+    def _search(self, query: str, per_query: int) -> list[tuple[TitleKind, int]]:
+        # search/multi matches original, translated and alternative titles;
+        # people in the results are skipped.
+        params = {"query": query, "language": "ru-RU", "include_adult": "false"}
+        data = self._get_json(f"{self._api_url}/search/multi", params)
+        results = data.get("results", []) if data else []
+        return [
+            (_KIND_BY_MEDIA_TYPE[result["media_type"]], result["id"])
+            for result in results
+            if result.get("media_type") in _KIND_BY_MEDIA_TYPE
+        ][:per_query]
+
     def _download_export(self, kind: TitleKind) -> bytes:
         # The export for a day appears in the morning (UTC) of the next one.
         today = datetime.now(UTC).date()
@@ -82,16 +105,30 @@ class TmdbCatalogSource(CatalogSource):
             "language": "en-US",
             "append_to_response": "credits,translations,external_ids",
         }
+        details = self._get_json(url, params)
+        # None: deleted since the export was made
+        return parse_title(kind, details) if details is not None else None
+
+    # Any: TMDB JSON, read field by field by the callers.
+    def _get_json(self, url: str, params: dict[str, str]) -> dict[str, Any] | None:
+        """GET with retries on 429; None for 404."""
         for attempt in range(MAX_RETRIES):
-            response = self._http.get(url, params=params)
+            try:
+                response = self._http.get(url, params=params)
+            except httpx.TransportError as error:
+                raise CatalogSourceUnavailableError(f"TMDB: {error}") from error
             if response.status_code == httpx.codes.TOO_MANY_REQUESTS:
                 time.sleep(float(response.headers.get("retry-after", 2**attempt)))
                 continue
             if response.status_code == httpx.codes.NOT_FOUND:
-                return None  # deleted since the export was made
-            response.raise_for_status()
-            return parse_title(kind, response.json())
-        raise RuntimeError(f"TMDB rate limit: gave up on {kind} {tmdb_id}")
+                return None
+            if response.is_error:
+                raise CatalogSourceUnavailableError(
+                    f"TMDB {url} -> {response.status_code}: {response.text[:200]}"
+                )
+            data: dict[str, Any] = response.json()
+            return data
+        raise CatalogSourceUnavailableError(f"TMDB rate limit: gave up on {url}")
 
 
 def _export_date(day: date) -> str:
@@ -128,16 +165,23 @@ def parse_title(kind: TitleKind, details: dict[str, Any]) -> CatalogTitle | None
     else:
         directors = [person["name"] for person in details.get("created_by", [])]
     title = details["title" if is_movie else "name"]
+    original_title = details.get(
+        "original_title" if is_movie else "original_name", title
+    )
+    # TMDB has no "ru" translation for a Russian original: the Russian title
+    # is the original one ("Silver Spoon" is originally "Мажор").
+    russian_original = details.get("original_language") == "ru"
     return CatalogTitle(
         kind=kind,
         tmdb_id=details["id"],
         title=title,
-        original_title=details.get(
-            "original_title" if is_movie else "original_name", title
-        ),
+        original_title=original_title,
         release_year=year,
         overview=details.get("overview") or None,
-        title_ru=(ru.get("title" if is_movie else "name") or None),
+        title_ru=(
+            ru.get("title" if is_movie else "name")
+            or (original_title if russian_original else None)
+        ),
         overview_ru=ru.get("overview") or None,
         genres=[genre["name"] for genre in details.get("genres", [])],
         directors=directors,

@@ -107,7 +107,7 @@ uv lock --upgrade-package <package>   # обновить один пакет
 |------------|-------------|----------|
 | `DATABASE_URL` | да | `postgresql+psycopg2://user:password@host:port/db`; используется и приложением, и Alembic |
 | `API_KEY` | да | ключ доступа к API, ≥ 16 символов; клиенты передают его в заголовке `X-API-Key` |
-| `TMDB_API_TOKEN` | нет | API Read Access Token TMDB, нужен только для `import-tmdb` |
+| `TMDB_API_TOKEN` | нет | API Read Access Token TMDB: `import-tmdb` и поиск в TMDB тайтлов, которых нет в каталоге (поиск по названию, импорт списка); без него — только свой каталог |
 | `ANTHROPIC_API_KEY` | нет | ключ Claude API для импорта списка из текста; без него текст разбирается по строкам |
 | `ANTHROPIC_MODEL` | нет | модель для импорта, по умолчанию `claude-haiku-5-5` (самая дешёвая) |
 | `LLM_IMPORTS_PER_DAY` | нет | разборов через Claude на пользователя за 24 часа, по умолчанию 5; дальше — по строкам |

@@ -25,7 +25,8 @@ class RatingPublicCommand(PublicCommand):
 
 # Telegram messages are at most 4096 characters.
 MAX_IMPORT_TEXT_LENGTH = 4096
-MAX_BULK_MOVIES = 200
+# Same as the import cap: all titles of one import are added at once.
+MAX_BULK_MOVIES = 400
 
 
 class WatchlistImportPublicCommand(PublicCommand):
