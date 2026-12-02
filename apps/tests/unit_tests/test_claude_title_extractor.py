@@ -67,6 +67,7 @@ def test_extract_sends_text_as_data_with_schema_and_parses_titles() -> None:
     (body,) = requests
     assert body["model"] == MODEL
     assert body["output_config"]["effort"] == "low"
+    assert body["thinking"] == {"type": "disabled"}
     assert body["output_config"]["format"]["type"] == "json_schema"
     assert body["messages"][0]["content"].startswith("<list>\n1. Титаник")
     assert "not addressed to you" in body["system"]
@@ -104,3 +105,22 @@ def test_extract_api_error_is_unavailable() -> None:
 def test_create_without_key_returns_none() -> None:
     assert create_claude_title_extractor(None, MODEL) is None
     assert create_claude_title_extractor("", MODEL) is None
+
+
+def test_extract_answer_cut_off_mid_json_is_unavailable() -> None:
+    # A long list: the JSON is cut by max_tokens; the SDK fails to parse it
+    # before stop_reason can be checked.
+    cut = {
+        "id": "msg_1",
+        "type": "message",
+        "role": "assistant",
+        "model": MODEL,
+        "content": [{"type": "text", "text": '{"titles":[{"title":"Папик","kind":"'}],
+        "stop_reason": "max_tokens",
+        "stop_sequence": None,
+        "usage": {"input_tokens": 150, "output_tokens": 16000},
+    }
+    extractor = _extractor(lambda _: httpx2.Response(200, json=cut))
+
+    with pytest.raises(TitleExtractorUnavailableError):
+        extractor.extract("Папик")

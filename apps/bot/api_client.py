@@ -24,8 +24,9 @@ from apps.watchlists.core.ports.dto.text_import import (
 )
 from apps.watchlists.core.ports.dto.watchlist import WatchlistItemDTO, WatchlistPageDTO
 
-# Parsing a list calls Claude: slower than the other endpoints.
-IMPORT_TIMEOUT_SECONDS = 120
+# Parsing a list calls Claude: up to 90 s per attempt, one retry
+# (ClaudeTitleExtractor), then the line parser.
+IMPORT_TIMEOUT_SECONDS = 200
 
 _MOVIES = TypeAdapter(list[MovieDTO])
 _ACCOUNTS = TypeAdapter(list[TelegramAccountDTO])
