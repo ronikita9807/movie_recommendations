@@ -6,6 +6,7 @@ import pytest
 from apps.movies.core.domain.movie import TitleKind
 from apps.tests.fakes import (
     FakeTitleExtractor,
+    FakeTitleLookup,
     FakeTransactionManager,
     InMemoryReviewsRepository,
     InMemoryTextImportsRepository,
@@ -189,13 +190,18 @@ def _service(
     catalog: list[TitleCandidateDTO] = CATALOG,
     in_watchlist: set[UUID] | None = None,
     limit: int = 5,
+    external: dict[str, TitleCandidateDTO] | None = None,
 ) -> tuple[WatchlistImportService, InMemoryTextImportsRepository]:
     transactions = FakeTransactionManager()
     imports = InMemoryTextImportsRepository(transactions)
+    matches = StaticTitleMatchQueryService(list(catalog), in_watchlist)
     service = WatchlistImportService(
         llm_extractor=llm,
         line_extractor=LineTitleExtractor(),
-        title_match_query_service=StaticTitleMatchQueryService(catalog, in_watchlist),
+        title_match_query_service=matches,
+        title_lookup=(
+            FakeTitleLookup(matches, external) if external is not None else None
+        ),
         text_imports_repo=imports,
         transactions=transactions,
         llm_imports_per_day=limit,
@@ -317,3 +323,51 @@ def test_preview_long_list_keeps_up_to_400_titles() -> None:
 
     assert len(preview.items) == 400
     assert imports.imports[0].titles_count == 450
+
+
+# --- titles missing from our catalog ------------------------------------------
+
+MAJOR = candidate("Major", 2014, title_ru="Мажор", kind=TitleKind.SERIES, votes=40)
+
+
+def test_preview_missing_title_is_added_from_external_catalog_and_matched() -> None:
+    llm = _llm(ExtractedTitle("Мажор", original_title="Major"), ExtractedTitle("Heat"))
+    service, _ = _service(llm, external={"Major": MAJOR})
+
+    preview = service.preview(USER_ID, "x")
+
+    assert [(i.query, i.status) for i in preview.items] == [
+        ("Мажор", MatchStatus.MATCHED),
+        ("Heat", MatchStatus.NOT_FOUND),
+    ]
+    assert preview.items[0].candidates == [MAJOR]
+
+
+def test_preview_only_similar_titles_are_looked_up_too() -> None:
+    similar = candidate("Major League", 1989, votes=900)
+    llm = _llm(ExtractedTitle("Major"))
+    service, _ = _service(llm, catalog=[similar], external={"Major": MAJOR})
+
+    preview = service.preview(USER_ID, "x")
+
+    assert preview.items[0].status is MatchStatus.MATCHED
+    assert preview.items[0].candidates == [MAJOR]
+
+
+def test_preview_exact_matches_are_not_looked_up() -> None:
+    transactions = FakeTransactionManager()
+    matches = StaticTitleMatchQueryService(list(CATALOG))
+    lookup = FakeTitleLookup(matches, {})
+    service = WatchlistImportService(
+        llm_extractor=_llm(ExtractedTitle("Во все тяжкие"), ExtractedTitle("Dune")),
+        line_extractor=LineTitleExtractor(),
+        title_match_query_service=matches,
+        title_lookup=lookup,
+        text_imports_repo=InMemoryTextImportsRepository(transactions),
+        transactions=transactions,
+        llm_imports_per_day=5,
+    )
+
+    service.preview(USER_ID, "x")
+
+    assert lookup.queries == []

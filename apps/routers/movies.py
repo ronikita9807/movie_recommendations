@@ -12,6 +12,9 @@ from apps.movies.core.service.movies_save_service import MoviesSaveService
 from apps.movies.core.service.search_movie_by_description_service import (
     SearchMovieByDescriptionService,
 )
+from apps.movies.core.service.search_movie_by_name_service import (
+    SearchMovieByNameService,
+)
 from apps.movies.core.service.vectorization_job import VectorizationJob
 from apps.routers.api.schemas import ErrorResponse, MessageResponse
 from apps.shared.core.exceptions import NotFoundError
@@ -130,9 +133,14 @@ def delete_movie_vectors(
     "/movies/by_name/{name}",
     summary="Поиск фильмов по названию",
     description=(
-        "Ищет фильмы по подстроке `name` в названии без учёта регистра "
-        "(`%` и `_` ищутся как обычные символы). Сначала точное совпадение, "
-        "затем названия, начинающиеся с `name`, остальные — по алфавиту. "
+        "Ищет фильмы и сериалы по подстроке `name` в оригинальном или русском "
+        "названии без учёта регистра (`%` и `_` ищутся как обычные символы). "
+        "Сначала точное совпадение, затем названия, начинающиеся с `name`, "
+        "остальные — сначала популярные.\n\n"
+        "Если точного совпадения нет, название ищется в TMDB (не чаще раза в сутки "
+        "на запрос), найденные тайтлы **добавляются в каталог** и попадают в ответ; "
+        "векторы для поиска по описанию считаются в фоне. Без `TMDB_API_TOKEN` или "
+        "при недоступности TMDB — только наш каталог.\n\n"
         "Пример запроса: `/movies/by_name/Harry Potter`."
     ),
     response_model=list[MovieDTO],
@@ -146,11 +154,11 @@ def find_by_name(
         examples=["Harry Potter"],
     ),
     limit: int = Query(50, ge=1, le=200, description="Сколько фильмов вернуть"),
-    movies_query_service: MoviesQueryService = Depends(
-        Provide[Container.movies_query_service]
+    service: SearchMovieByNameService = Depends(
+        Provide[Container.search_movie_by_name_service]
     ),
 ) -> list[MovieDTO]:
-    return movies_query_service.find_by_name(name=name, limit=limit)
+    return service.find(name=name, limit=limit)
 
 
 _DESCRIPTION_SEARCH_DOC = (

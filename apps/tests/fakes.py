@@ -9,6 +9,7 @@ from apps.movies.core.domain.movie import Movie, TitleKind
 from apps.movies.core.domain.movie_vector import MovieVector
 from apps.movies.core.ports.dto.catalog_title import CatalogTitle
 from apps.movies.core.ports.dto.movie import MovieDTO, MovieShortDTO
+from apps.movies.core.ports.requires.catalog_source import CatalogSourceUnavailableError
 from apps.reviews.core.domain.review import Review
 from apps.shared.core.exceptions import (
     ConflictError,
@@ -316,6 +317,8 @@ class FakeCatalogSource:
 
     def __init__(self, titles: list[CatalogTitle]) -> None:
         self.titles = titles
+        self.searched: list[str] = []
+        self.available = True
 
     def popular_ids(self, kind: TitleKind, limit: int) -> list[int]:
         return [t.tmdb_id for t in self.titles if t.kind is kind][:limit]
@@ -325,6 +328,27 @@ class FakeCatalogSource:
     ) -> Iterator[CatalogTitle]:
         wanted = set(tmdb_ids)
         return iter(t for t in self.titles if t.kind is kind and t.tmdb_id in wanted)
+
+    def search(
+        self, queries: Sequence[str], per_query: int
+    ) -> list[tuple[TitleKind, int]]:
+        """Substring of the title, original or Russian title, ignoring case."""
+        if not self.available:
+            raise CatalogSourceUnavailableError("TMDB is down")
+        self.searched.extend(queries)
+        found: list[tuple[TitleKind, int]] = []
+        for query in queries:
+            q = query.casefold()
+            matches = [
+                (t.kind, t.tmdb_id)
+                for t in self.titles
+                if any(
+                    q in (name or "").casefold()
+                    for name in (t.title, t.original_title, t.title_ru)
+                )
+            ]
+            found.extend(matches[:per_query])
+        return list(dict.fromkeys(found))
 
 
 class InMemoryTextImportsRepository:
@@ -401,3 +425,23 @@ def candidate(
         release_year=year,
         tmdb_votes=votes,
     )
+
+
+class FakeTitleLookup:
+    """Adds prepared candidates to a StaticTitleMatchQueryService when a query
+    matches one of them (like a TMDB search that imports titles)."""
+
+    def __init__(
+        self,
+        catalog: StaticTitleMatchQueryService,
+        external: dict[str, TitleCandidateDTO],
+    ) -> None:
+        self._catalog = catalog
+        self._external = external
+        self.queries: list[str] = []
+
+    def lookup(self, queries: Sequence[str]) -> int:
+        self.queries.extend(queries)
+        found = [self._external.pop(q) for q in queries if q in self._external]
+        self._catalog.candidates.extend(found)
+        return len(found)

@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from apps.movies.core.domain.movie import TitleKind
+from apps.movies.core.ports.requires.catalog_source import CatalogSourceUnavailableError
 from apps.movies.infra.catalog.tmdb_catalog_source import (
     TmdbCatalogSource,
     parse_title,
@@ -90,6 +91,21 @@ def test_parse_series_takes_creators_seasons_and_empty_overview_as_none() -> Non
     assert (title.overview, title.overview_ru, title.imdb_id) == (None, None, None)
 
 
+def test_parse_russian_original_takes_original_name_as_russian_title() -> None:
+    russian = {
+        **SERIES,
+        "name": "Silver Spoon",
+        "original_name": "Мажор",
+        "original_language": "ru",
+        "translations": {"translations": []},
+    }
+
+    title = parse_title(TitleKind.SERIES, russian)
+
+    assert title is not None
+    assert (title.title, title.title_ru) == ("Silver Spoon", "Мажор")
+
+
 def test_parse_title_without_release_date_is_skipped() -> None:
     assert parse_title(TitleKind.MOVIE, {**MOVIE, "release_date": ""}) is None
 
@@ -141,5 +157,42 @@ def test_fetch_titles_skips_deleted_and_retries_rate_limit() -> None:
 def test_fetch_titles_server_error_raises() -> None:
     source = _source(lambda _: httpx.Response(500))
 
-    with pytest.raises(httpx.HTTPStatusError):
+    with pytest.raises(CatalogSourceUnavailableError):
         list(source.fetch_titles(TitleKind.SERIES, [1]))
+
+
+def test_search_takes_movies_and_series_skips_people_and_repeats() -> None:
+    results = {
+        "Мажор": [
+            {"id": 1, "media_type": "tv"},
+            {"id": 2, "media_type": "person"},
+            {"id": 3, "media_type": "movie"},
+            {"id": 4, "media_type": "movie"},
+        ],
+        "Major": [{"id": 1, "media_type": "tv"}, {"id": 5, "media_type": "tv"}],
+    }
+    params: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/search/multi"
+        params.append(dict(request.url.params))
+        return httpx.Response(
+            200, json={"results": results[request.url.params["query"]]}
+        )
+
+    found = _source(handler).search(["Мажор", "Major"], per_query=2)
+
+    assert found == [
+        (TitleKind.SERIES, 1),
+        (TitleKind.MOVIE, 3),
+        (TitleKind.SERIES, 5),
+    ]
+    assert {p["language"] for p in params} == {"ru-RU"}
+
+
+def test_search_network_error_is_unavailable() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("down", request=request)
+
+    with pytest.raises(CatalogSourceUnavailableError):
+        _source(handler).search(["Мажор"], per_query=3)

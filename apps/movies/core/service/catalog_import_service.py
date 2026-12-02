@@ -1,5 +1,5 @@
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import batched
@@ -61,7 +61,15 @@ class CatalogImportService:
         limit: int,
         on_batch: Callable[[ImportStats], None] | None = None,
     ) -> ImportStats:
-        tmdb_ids = self._source.popular_ids(kind, limit)
+        return self.import_titles(kind, self._source.popular_ids(kind, limit), on_batch)
+
+    def import_titles(
+        self,
+        kind: TitleKind,
+        tmdb_ids: Sequence[int],
+        on_batch: Callable[[ImportStats], None] | None = None,
+    ) -> ImportStats:
+        """Fetch these titles from the catalog and add or refresh them."""
         csv_candidates = self._csv_candidates() if kind is TitleKind.MOVIE else {}
         stats = ImportStats()
         titles: Iterable[CatalogTitle] = self._source.fetch_titles(kind, tmdb_ids)
