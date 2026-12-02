@@ -14,9 +14,9 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from apps.bot import keyboards, texts
 from apps.bot.api_client import AlreadyExistsError, MoviesApiClient
-from apps.bot.handlers import callback_message, edit
 from apps.bot.keyboards import AccountsCb, AskRevokeCb, RevokeCb
 from apps.bot.memory import BotMemory
+from apps.bot.messages import callback_message, edit
 from apps.users.core.domain.telegram_account import normalize_telegram_username
 from apps.users.core.ports.dto.telegram_account import TelegramAccountDTO
 

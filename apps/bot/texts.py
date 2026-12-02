@@ -11,6 +11,12 @@ from apps.movies.core.domain.movie import TitleKind
 from apps.movies.core.ports.dto.movie import MovieDTO
 from apps.users.core.ports.dto.telegram_account import TelegramAccountDTO
 from apps.watchlists.core.domain.watchlist_entry import WatchStatus
+from apps.watchlists.core.ports.dto.text_import import (
+    ImportItemDTO,
+    ImportPreviewDTO,
+    MatchStatus,
+    TitleCandidateDTO,
+)
 from apps.watchlists.core.ports.dto.watchlist import WatchlistItemDTO, WatchlistPageDTO
 
 
@@ -25,6 +31,7 @@ PLOT_LIMIT = 500
 BUTTON_BY_NAME = "🔎 По названию"
 BUTTON_BY_DESCRIPTION = "📖 По описанию"
 BUTTON_MY_LIST = "📋 Мой список"
+BUTTON_IMPORT = "📥 Импорт"
 
 STATUS_LABELS: dict[WatchStatus, str] = {
     WatchStatus.WATCHING: "▶️ Смотрю",
@@ -36,6 +43,7 @@ FILTER_ALL = "Все"
 COMMANDS: dict[str, str] = {
     "start": "Начать",
     "list": "Мой список",
+    "import": "Импорт списка текстом",
     "help": "Помощь",
 }
 
@@ -53,6 +61,8 @@ HELP = (
     f"<b>{BUTTON_MY_LIST}</b> или /list — твой список с оценками.\n"
     "В карточке фильма можно добавить его в список, сменить статус и поставить "
     "оценку от 1 до 10.\n\n"
+    f"<b>{BUTTON_IMPORT}</b> или /import — пришли свой список текстом, каждое "
+    "название с новой строки: найду их в каталоге и добавлю.\n\n"
     f"{TMDB_ATTRIBUTION}"
 )
 ASK_NAME = "Введи название фильма или сериала — по-русски или по-английски."
@@ -195,6 +205,82 @@ def watchlist_page(
     if page.total > len(page.items):
         lines += ["", f"{offset + 1}–{last} из {page.total}"]
     return "\n".join(lines)
+
+
+# --- import ------------------------------------------------------------------
+
+ASK_IMPORT = (
+    "Пришли список одним сообщением: каждое название с новой строки. Номера, "
+    "годы, оценки и комментарии можно не убирать — разберусь."
+)
+IMPORTING = "📥 Разбираю список…"
+IMPORT_NOTHING_FOUND = "Не нашёл в тексте ни одного фильма или сериала из каталога."
+IMPORT_SKIP = "Пропустить"
+IMPORT_NOTHING_TO_ADD = "Добавлять нечего: всё уже в списке."
+IMPORT_CANCELLED = "Импорт отменён."
+ASK_IMPORT_STATUS = "С каким статусом добавить?"
+# Telegram messages are at most 4096 characters: long sections are cut.
+IMPORT_SECTION_LIMIT = 15
+IMPORT_TITLE_LIMIT = 40
+
+
+def candidate_title(candidate: TitleCandidateDTO) -> str:
+    """Shortened: also used as button text (Telegram cuts long buttons)."""
+    title_ru = candidate.title_ru and _truncate(candidate.title_ru, IMPORT_TITLE_LIMIT)
+    return movie_title(
+        _truncate(candidate.title, IMPORT_TITLE_LIMIT),
+        candidate.release_year,
+        title_ru,
+        candidate.kind,
+    )
+
+
+def _section(header: str, lines: Sequence[str]) -> list[str]:
+    if not lines:
+        return []
+    shown = list(lines[:IMPORT_SECTION_LIMIT])
+    if len(lines) > IMPORT_SECTION_LIMIT:
+        shown.append(f"…и ещё {len(lines) - IMPORT_SECTION_LIMIT}")
+    return ["", f"<b>{header} ({len(lines)}):</b>", *shown]
+
+
+def _quoted(item: ImportItemDTO) -> str:
+    return f"«{escape(_truncate(item.query, IMPORT_TITLE_LIMIT))}»"
+
+
+def import_summary(preview: ImportPreviewDTO) -> str:
+    def items(status: MatchStatus, in_list: bool = False) -> list[ImportItemDTO]:
+        return [i for i in preview.items if i.status is status and i.in_list == in_list]
+
+    lines = [f"📥 Нашёл в тексте названий: {len(preview.items)}"]
+    lines += _section(
+        "✅ Добавлю",
+        [candidate_title(i.candidates[0]) for i in items(MatchStatus.MATCHED)],
+    )
+    if in_list := items(MatchStatus.MATCHED, in_list=True):
+        lines += ["", f"<b>☑️ Уже в списке:</b> {len(in_list)}"]
+    lines += _section("❓ Уточню", [_quoted(i) for i in items(MatchStatus.AMBIGUOUS)])
+    lines += _section(
+        "❌ Нет в каталоге", [_quoted(i) for i in items(MatchStatus.NOT_FOUND)]
+    )
+    if preview.llm_limit_reached:
+        lines += [
+            "",
+            "<i>Умный разбор на сегодня исчерпан, разобрал по строкам — "
+            "проверь результат.</i>",
+        ]
+    return "\n".join(lines)
+
+
+def import_question(item: ImportItemDTO, number: int, total: int) -> str:
+    return f"Уточни {number} из {total}: {_quoted(item)} — что из этого?"
+
+
+def import_done(added: int, skipped: int) -> str:
+    text = f"✅ Добавлено в список: {added}."
+    if skipped:
+        text += f" Уже были в списке: {skipped}."
+    return text + "\n\n/list — посмотреть список."
 
 
 # --- admin -----------------------------------------------------------------

@@ -23,7 +23,15 @@ from apps.users.core.ports.dto.telegram_account import (
 from apps.users.core.ports.dto.user import UserDTO
 from apps.watchlists.core.ports.commands.watchlist import (
     RatingPublicCommand,
+    WatchlistBulkAddPublicCommand,
+    WatchlistImportPublicCommand,
     WatchlistStatusPublicCommand,
+)
+from apps.watchlists.core.ports.dto.text_import import (
+    ImportItemDTO,
+    ImportPreviewDTO,
+    TitleCandidateDTO,
+    WatchlistBulkAddedDTO,
 )
 from apps.watchlists.core.ports.dto.watchlist import WatchlistItemDTO, WatchlistPageDTO
 
@@ -43,6 +51,12 @@ MODELS_WITH_EXAMPLES: list[type[BaseModel]] = [
     RatingPublicCommand,
     WatchlistItemDTO,
     WatchlistPageDTO,
+    WatchlistImportPublicCommand,
+    WatchlistBulkAddPublicCommand,
+    TitleCandidateDTO,
+    ImportItemDTO,
+    ImportPreviewDTO,
+    WatchlistBulkAddedDTO,
 ]
 
 
