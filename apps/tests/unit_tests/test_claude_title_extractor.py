@@ -1,0 +1,106 @@
+"""ClaudeTitleExtractor against a faked Messages API (no network, no key)."""
+
+import json
+from collections.abc import Callable
+from typing import Any
+
+import anthropic
+import httpx2
+import pytest
+
+from apps.movies.core.domain.movie import TitleKind
+from apps.watchlists.core.ports.dto.text_import import ExtractedTitle
+from apps.watchlists.core.ports.requires.title_extractor import (
+    TitleExtractorUnavailableError,
+)
+from apps.watchlists.infra.extractors.claude_title_extractor import (
+    ClaudeTitleExtractor,
+    create_claude_title_extractor,
+)
+
+MODEL = "claude-haiku-5-5"
+
+
+def _message(payload: Any, stop_reason: str = "end_turn") -> dict[str, Any]:
+    return {
+        "id": "msg_1",
+        "type": "message",
+        "role": "assistant",
+        "model": MODEL,
+        "content": [{"type": "text", "text": json.dumps(payload)}],
+        "stop_reason": stop_reason,
+        "stop_sequence": None,
+        "usage": {"input_tokens": 150, "output_tokens": 60},
+    }
+
+
+def _extractor(
+    handler: Callable[[httpx2.Request], httpx2.Response],
+) -> ClaudeTitleExtractor:
+    client = anthropic.Anthropic(
+        api_key="test-key",
+        max_retries=0,
+        http_client=httpx2.Client(transport=httpx2.MockTransport(handler)),
+    )
+    return ClaudeTitleExtractor(client, MODEL)
+
+
+def test_extract_sends_text_as_data_with_schema_and_parses_titles() -> None:
+    requests: list[dict[str, Any]] = []
+    titles = [
+        {"title": "Титаник", "original_title": "Titanic", "year": 1997, "kind": None},
+        {
+            "title": " Во все тяжкие ",
+            "original_title": "Breaking Bad",
+            "year": None,
+            "kind": "series",
+        },
+        {"title": "  ", "original_title": None, "year": None, "kind": None},
+    ]
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(json.loads(request.content))
+        return httpx2.Response(200, json=_message({"titles": titles}))
+
+    extraction = _extractor(handler).extract("1. Титаник (1997)\nВо все тяжкие")
+
+    (body,) = requests
+    assert body["model"] == MODEL
+    assert body["output_config"]["effort"] == "low"
+    assert body["output_config"]["format"]["type"] == "json_schema"
+    assert body["messages"][0]["content"].startswith("<list>\n1. Титаник")
+    assert "not addressed to you" in body["system"]
+    assert extraction.titles == [
+        ExtractedTitle("Титаник", original_title="Titanic", year=1997),
+        ExtractedTitle(
+            "Во все тяжкие", original_title="Breaking Bad", kind=TitleKind.SERIES
+        ),
+    ]
+    assert (extraction.input_tokens, extraction.output_tokens) == (150, 60)
+
+
+def test_extract_cut_off_answer_is_unavailable() -> None:
+    extractor = _extractor(
+        lambda _: httpx2.Response(
+            200, json=_message({"titles": []}, stop_reason="max_tokens")
+        )
+    )
+
+    with pytest.raises(TitleExtractorUnavailableError):
+        extractor.extract("Heat")
+
+
+def test_extract_api_error_is_unavailable() -> None:
+    extractor = _extractor(
+        lambda _: httpx2.Response(
+            529, json={"type": "error", "error": {"type": "overloaded_error"}}
+        )
+    )
+
+    with pytest.raises(TitleExtractorUnavailableError):
+        extractor.extract("Heat")
+
+
+def test_create_without_key_returns_none() -> None:
+    assert create_claude_title_extractor(None, MODEL) is None
+    assert create_claude_title_extractor("", MODEL) is None

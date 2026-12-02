@@ -50,6 +50,8 @@ services:
       MODELS_CACHE_DIR: /models
       # Taken from the shell or .env; the API refuses to start without it.
       API_KEY: ${API_KEY:-}
+      # Optional: list import via Claude (line parser without it).
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     ports:
       - "${API_PORT:-8000}:8000"
     # Healthy once uvicorn answers /health: `docker compose up --wait` and

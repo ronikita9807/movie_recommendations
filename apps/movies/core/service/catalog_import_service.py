@@ -1,5 +1,3 @@
-import re
-import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -8,6 +6,7 @@ from itertools import batched
 from uuid import UUID
 
 from apps.movies.core.domain.movie import Movie, TitleKind
+from apps.movies.core.domain.title_key import title_key
 from apps.movies.core.ports.dto.catalog_title import CatalogTitle
 from apps.movies.core.ports.requires.catalog_source import CatalogSource
 from apps.movies.core.ports.requires.movies_repo import MoviesRepository
@@ -32,15 +31,9 @@ class ImportStats:
         return self.created + self.updated + self.linked
 
 
-_NOT_ALNUM = re.compile(r"[\W_]+")
-
-
 def _title_key(title: str, year: int) -> tuple[str, int]:
-    """Titles compared by letters and digits only: the CSV and TMDB differ in
-    dashes ("Part 1" after "–" vs "-"), quotes, spacing and case. Accents are
-    kept (NFKC only unifies the forms); the year must match exactly."""
-    normalized = unicodedata.normalize("NFKC", title).casefold()
-    return _NOT_ALNUM.sub("", normalized), year
+    """See title_key; the year must match exactly."""
+    return title_key(title), year
 
 
 class CatalogImportService:

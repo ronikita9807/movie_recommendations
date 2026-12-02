@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from uuid import UUID
 
 from apps.reviews.core.domain.review import Review
@@ -6,6 +7,7 @@ from apps.shared.core.exceptions import NotFoundError
 from apps.shared.core.ports.transactions import TransactionManager
 from apps.watchlists.core.domain.watchlist_entry import WatchlistEntry, WatchStatus
 from apps.watchlists.core.ports.commands.watchlist import RatingPublicCommand
+from apps.watchlists.core.ports.dto.text_import import WatchlistBulkAddedDTO
 from apps.watchlists.core.ports.requires.watchlist_repo import WatchlistRepository
 
 
@@ -24,6 +26,23 @@ class WatchlistService:
         """Add the movie to the list or change its status."""
         with self._transactions.transaction():
             self._set_status(user_id, movie_id, status)
+
+    def add_many(
+        self, user_id: UUID, movie_ids: Sequence[UUID], status: WatchStatus
+    ) -> WatchlistBulkAddedDTO:
+        """Add movies in one transaction (all or nothing); movies already in the
+        list keep their status and are counted as skipped."""
+        added = skipped = 0
+        with self._transactions.transaction():
+            for movie_id in dict.fromkeys(movie_ids):
+                if self._watchlist.get(user_id, movie_id) is not None:
+                    skipped += 1
+                    continue
+                self._watchlist.add(
+                    WatchlistEntry(user_id=user_id, movie_id=movie_id, status=status)
+                )
+                added += 1
+        return WatchlistBulkAddedDTO(added=added, skipped=skipped)
 
     def remove(self, user_id: UUID, movie_id: UUID) -> None:
         """Remove the movie from the list; the user's review is kept."""

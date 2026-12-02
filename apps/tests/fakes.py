@@ -1,8 +1,9 @@
 """In-memory fakes implementing the ports, for service tests without a DB."""
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
-from uuid import UUID
+from datetime import datetime
+from uuid import UUID, uuid4
 
 from apps.movies.core.domain.movie import Movie, TitleKind
 from apps.movies.core.domain.movie_vector import MovieVector
@@ -16,7 +17,15 @@ from apps.shared.core.exceptions import (
 )
 from apps.users.core.domain.telegram_account import TelegramAccount
 from apps.users.core.domain.user import User
+from apps.watchlists.core.domain.text_import import Extractor, TextImport
 from apps.watchlists.core.domain.watchlist_entry import WatchlistEntry
+from apps.watchlists.core.ports.dto.text_import import (
+    TitleCandidateDTO,
+    TitleExtraction,
+)
+from apps.watchlists.core.ports.requires.title_extractor import (
+    TitleExtractorUnavailableError,
+)
 
 
 class FakeTransactionManager:
@@ -316,3 +325,79 @@ class FakeCatalogSource:
     ) -> Iterator[CatalogTitle]:
         wanted = set(tmdb_ids)
         return iter(t for t in self.titles if t.kind is kind and t.tmdb_id in wanted)
+
+
+class InMemoryTextImportsRepository:
+    def __init__(self, transactions: FakeTransactionManager) -> None:
+        self._transactions = transactions
+        self.imports: list[TextImport] = []
+
+    def add(self, text_import: TextImport) -> None:
+        assert self._transactions.active, "add() must run inside a transaction"
+        self.imports.append(text_import)
+
+    def count_since(self, user_id: UUID, extractor: Extractor, since: datetime) -> int:
+        assert self._transactions.active, "count_since() needs a transaction"
+        return sum(
+            1
+            for i in self.imports
+            if i.user_id == user_id
+            and i.extractor is extractor
+            and i.created_at >= since
+        )
+
+
+class StaticTitleMatchQueryService:
+    """Candidates by a case-insensitive substring of the title (no trigrams)."""
+
+    def __init__(
+        self,
+        candidates: Sequence[TitleCandidateDTO],
+        in_watchlist: set[UUID] | None = None,
+    ) -> None:
+        self.candidates = list(candidates)
+        self.in_watchlist = in_watchlist or set()
+
+    def find_candidates(self, title: str, limit: int) -> list[TitleCandidateDTO]:
+        query = title.casefold()
+        return [
+            c
+            for c in self.candidates
+            if query in c.title.casefold() or query in (c.title_ru or "").casefold()
+        ][:limit]
+
+    def movie_ids_in_watchlist(
+        self, user_id: UUID, movie_ids: Collection[UUID]
+    ) -> set[UUID]:
+        return self.in_watchlist & set(movie_ids)
+
+
+class FakeTitleExtractor:
+    """Returns the given titles, or fails like an unavailable LLM."""
+
+    def __init__(self, extraction: TitleExtraction | None) -> None:
+        self.extraction = extraction
+        self.calls = 0
+
+    def extract(self, text: str) -> TitleExtraction:
+        self.calls += 1
+        if self.extraction is None:
+            raise TitleExtractorUnavailableError("LLM is down")
+        return self.extraction
+
+
+def candidate(
+    title: str,
+    year: int,
+    title_ru: str | None = None,
+    kind: TitleKind = TitleKind.MOVIE,
+    votes: int | None = None,
+) -> TitleCandidateDTO:
+    return TitleCandidateDTO(
+        movie_id=uuid4(),
+        kind=kind,
+        title=title,
+        title_ru=title_ru,
+        release_year=year,
+        tmdb_votes=votes,
+    )
