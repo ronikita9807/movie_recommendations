@@ -4,6 +4,7 @@ from apps.tests.fakes import (
     FakeCatalogSource,
     FakeTransactionManager,
     InMemoryMoviesRepository,
+    InMemoryMovieVectorsRepository,
     catalog_title,
 )
 
@@ -28,7 +29,10 @@ def _service(
     repo = InMemoryMoviesRepository(transactions)
     repo.movies = {movie.movie_id: movie for movie in movies or []}
     service = CatalogImportService(
-        catalog_source=source, movies_repo=repo, transactions=transactions
+        catalog_source=source,
+        movies_repo=repo,
+        movie_vectors_repo=InMemoryMovieVectorsRepository(transactions),
+        transactions=transactions,
     )
     return service, repo
 
@@ -146,3 +150,20 @@ def test_import_same_title_other_year_is_not_linked() -> None:
     service, _ = _service(source, [_csv_movie("Titanic", 1997)])
 
     assert service.import_popular(TitleKind.MOVIE, limit=10).created == 1
+
+
+def test_refresh_with_changed_overview_drops_the_vector() -> None:
+    source = FakeCatalogSource([catalog_title(1, "Heat", 1995, overview="Old")])
+    transactions = FakeTransactionManager()
+    repo = InMemoryMoviesRepository(transactions)
+    vectors = InMemoryMovieVectorsRepository(transactions)
+    service = CatalogImportService(source, repo, vectors, transactions)
+    service.import_titles(TitleKind.MOVIE, [1])
+    service.import_titles(TitleKind.MOVIE, [1])  # same text: vector kept
+    source.titles = [catalog_title(1, "Heat", 1995, overview="New overview")]
+
+    stats = service.import_titles(TitleKind.MOVIE, [1])
+
+    (movie,) = repo.movies.values()
+    assert stats.revectorize == 1
+    assert vectors.deleted == [movie.movie_id]

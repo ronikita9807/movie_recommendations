@@ -152,6 +152,9 @@ jobs:
         # The bot needs a real token to start polling; here only its code and
         # dependencies (aiogram, httpx) are checked in the exact image.
         run: docker compose run --rm --no-deps bot python -c "import apps.bot.handlers"
+      - name: Worker module imports in the runtime image
+        working-directory: deploy
+        run: docker compose run --rm --no-deps worker python -c "import apps.worker.__main__"
       - name: Logs on failure
         if: failure()
         working-directory: deploy

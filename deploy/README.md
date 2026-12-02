@@ -153,6 +153,11 @@ cd /opt/movies && docker compose run --rm --no-deps api \
   python -m apps.cli import-tmdb --movies 20000 --series 10000
 ```
 
+Дальше каталог обновляет сервис `worker` каждую ночь в 04:00 по Хельсинки (новые популярные
+тайтлы, обновление самых старых записей, векторы через api); логи —
+`docker compose logs worker`. Запустить синк вручную:
+`docker compose run --rm --no-deps worker python -m apps.cli sync-catalog`.
+
 Затем в Swagger `POST /update-movies-vectors` — векторизация идёт в фоне внутри `api`
 (та же загруженная модель, отдельный процесс на 4 GB RAM держать не стоит),
 прогресс — `GET /movies-vectors/status`. На CPU сервера это порядка 1–2 ч; прерванный

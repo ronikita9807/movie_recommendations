@@ -57,6 +57,25 @@ class PostgreSQLMoviesRepository(MoviesRepository):
         )
         return [deserialize_movie(row) for row in self._db.session.scalars(stmt)]
 
+    def existing_tmdb_ids(self, kind: TitleKind, tmdb_ids: list[int]) -> set[int]:
+        stmt = select(MovieRow.tmdb_id).where(
+            MovieRow.kind == kind.value, MovieRow.tmdb_id.in_(tmdb_ids)
+        )
+        return {tmdb_id for tmdb_id in self._db.session.scalars(stmt) if tmdb_id}
+
+    def least_recently_synced(self, limit: int) -> list[tuple[TitleKind, int]]:
+        stmt = (
+            select(MovieRow.kind, MovieRow.tmdb_id)
+            .where(MovieRow.tmdb_id.is_not(None))
+            .order_by(MovieRow.tmdb_synced_at.asc().nulls_first(), MovieRow.tmdb_id)
+            .limit(limit)
+        )
+        return [
+            (TitleKind(row.kind), row.tmdb_id)
+            for row in self._db.session.execute(stmt)
+            if row.tmdb_id is not None
+        ]
+
     def unlinked_title_keys(self) -> list[tuple[UUID, str, int]]:
         stmt = select(MovieRow.movie_id, MovieRow.title, MovieRow.release_year).where(
             MovieRow.kind == TitleKind.MOVIE.value, MovieRow.tmdb_id.is_(None)

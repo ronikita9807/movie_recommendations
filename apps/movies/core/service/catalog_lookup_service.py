@@ -84,10 +84,7 @@ class CatalogLookupService:
         added = 0
         for kind, tmdb_ids in by_kind.items():
             with self._transactions.transaction():
-                known = {
-                    movie.tmdb_id
-                    for movie in self._movies.get_by_tmdb_ids(kind, tmdb_ids)
-                }
+                known = self._movies.existing_tmdb_ids(kind, tmdb_ids)
             new_ids = [tmdb_id for tmdb_id in tmdb_ids if tmdb_id not in known]
             if new_ids:
                 stats = self._import.import_titles(kind, new_ids)

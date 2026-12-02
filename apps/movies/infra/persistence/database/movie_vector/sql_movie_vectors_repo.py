@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from sqlalchemy import delete
 from sqlalchemy.dialects.postgresql import insert
 
@@ -30,3 +32,9 @@ class PostgreSQLMovieVectorsRepository(MovieVectorsRepository):
 
     def delete(self) -> None:
         self._db.session.execute(delete(MovieVectorRow))
+
+    def delete_many(self, movie_ids: list[UUID]) -> None:
+        if movie_ids:
+            self._db.session.execute(
+                delete(MovieVectorRow).where(MovieVectorRow.movie_id.in_(movie_ids))
+            )

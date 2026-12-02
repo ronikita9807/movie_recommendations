@@ -1,3 +1,4 @@
+from datetime import time
 from pathlib import Path
 from typing import Annotated
 
@@ -34,6 +35,12 @@ class Settings(DatabaseSettings):
     anthropic_model: str = "claude-haiku-5-5"
     # Claude imports per user per 24 hours (cost); then line by line.
     llm_imports_per_day: Annotated[int, Field(ge=0)] = 5
+    # Catalog sync (worker, CLI sync-catalog): how many of the most popular
+    # TMDB titles the catalog keeps up with, and how many of the titles synced
+    # longest ago are fetched again per run (the whole catalog in ~2 weeks).
+    catalog_sync_movies: Annotated[int, Field(ge=0)] = 20000
+    catalog_sync_series: Annotated[int, Field(ge=0)] = 10000
+    catalog_refresh_per_run: Annotated[int, Field(ge=0)] = 2000
     # Where the embedding model (~1.2 GB) is downloaded on first use; must be
     # writable and persistent, otherwise the model is downloaded again.
     models_cache_dir: Path = _DEFAULT_MODELS_DIR
@@ -41,6 +48,17 @@ class Settings(DatabaseSettings):
     @property
     def movies_csv_path(self) -> Path:
         return self.movies_data_dir / "movies_dataset.csv"
+
+
+class WorkerSettings(Settings):
+    """The background worker: the API settings plus the schedule and where the
+    API is (vectorization runs there: the model is already loaded for search)."""
+
+    # Inside Docker Compose: http://api:8000
+    api_base_url: str = "http://localhost:8000"
+    # Nightly catalog sync: little traffic at this time
+    catalog_sync_at: time = time(4, 0)
+    catalog_sync_timezone: str = "Europe/Helsinki"
 
 
 # Required fields are read from the environment / .env by BaseSettings;
@@ -79,6 +97,10 @@ def get_settings() -> Settings:
 
 def get_database_settings() -> DatabaseSettings:
     return DatabaseSettings()  # pyright: ignore[reportCallIssue]
+
+
+def get_worker_settings() -> WorkerSettings:
+    return WorkerSettings()  # pyright: ignore[reportCallIssue]
 
 
 def get_bot_settings() -> BotSettings:

@@ -9,6 +9,7 @@ from apps.movies.core.domain.movie import Movie, TitleKind
 from apps.movies.core.domain.title_key import title_key
 from apps.movies.core.ports.dto.catalog_title import CatalogTitle
 from apps.movies.core.ports.requires.catalog_source import CatalogSource
+from apps.movies.core.ports.requires.movie_vectors_repo import MovieVectorsRepository
 from apps.movies.core.ports.requires.movies_repo import MoviesRepository
 from apps.shared.core.ports.transactions import TransactionManager
 
@@ -25,6 +26,9 @@ class ImportStats:
     updated: int = 0
     # CSV movies linked to their TMDB entry (same title and year, unambiguous)
     linked: int = 0
+    # Refreshed titles whose search text changed: their vectors are dropped and
+    # computed again by the next vectorization run
+    revectorize: int = 0
 
     @property
     def total(self) -> int:
@@ -49,10 +53,12 @@ class CatalogImportService:
         self,
         catalog_source: CatalogSource,
         movies_repo: MoviesRepository,
+        movie_vectors_repo: MovieVectorsRepository,
         transactions: TransactionManager,
     ) -> None:
         self._source = catalog_source
         self._movies = movies_repo
+        self._vectors = movie_vectors_repo
         self._transactions = transactions
 
     def import_popular(
@@ -105,11 +111,15 @@ class CatalogImportService:
         to_link: dict[UUID, CatalogTitle] = {}
         to_create: list[Movie] = []
         to_update: list[Movie] = []
+        stale_vectors: list[UUID] = []
         for title in titles:
             existing = known.get(title.tmdb_id)
             if existing is not None:
-                to_update.append(_refreshed(existing, title, now))
+                refreshed = _refreshed(existing, title, now)
+                to_update.append(refreshed)
                 stats.updated += 1
+                if refreshed.plot != existing.plot:
+                    stale_vectors.append(existing.movie_id)
                 continue
             csv_id = self._unique_csv_match(title, csv_candidates)
             if csv_id is not None:
@@ -125,6 +135,9 @@ class CatalogImportService:
             self._movies.update(to_update)
         if to_create:
             self._movies.save(to_create)
+        if stale_vectors:
+            self._vectors.delete_many(stale_vectors)
+            stats.revectorize += len(stale_vectors)
 
     @staticmethod
     def _unique_csv_match(

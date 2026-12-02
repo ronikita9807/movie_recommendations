@@ -4,6 +4,7 @@ from dependency_injector import containers, providers
 
 from apps.movies.core.service.catalog_import_service import CatalogImportService
 from apps.movies.core.service.catalog_lookup_service import CatalogLookupService
+from apps.movies.core.service.catalog_sync_service import CatalogSyncService
 from apps.movies.core.service.data_service import MoviesDataService
 from apps.movies.core.service.movie_vectors_generation_service import (
     MovieVectorsGenerationService,
@@ -213,6 +214,14 @@ class Container(containers.DeclarativeContainer):
         CatalogImportService,
         catalog_source=catalog_source,
         movies_repo=movies_repo,
+        movie_vectors_repo=movie_vectors_repo,
+        transactions=db,
+    )
+    catalog_sync_service = providers.Singleton(
+        CatalogSyncService,
+        catalog_source=catalog_source,
+        movies_repo=movies_repo,
+        catalog_import_service=catalog_import_service,
         transactions=db,
     )
     # Titles we do not have are looked up in TMDB on demand; needs the token.
