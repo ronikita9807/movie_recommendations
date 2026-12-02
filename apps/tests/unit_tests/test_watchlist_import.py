@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -7,6 +8,7 @@ from apps.movies.core.domain.movie import TitleKind
 from apps.tests.fakes import (
     FakeTitleExtractor,
     FakeTitleLookup,
+    FakeTitleResolver,
     FakeTransactionManager,
     InMemoryReviewsRepository,
     InMemoryTextImportsRepository,
@@ -20,6 +22,7 @@ from apps.watchlists.core.ports.dto.text_import import (
     ExtractedTitle,
     MatchStatus,
     TitleCandidateDTO,
+    TitleChoice,
     TitleExtraction,
 )
 from apps.watchlists.core.service.line_title_extractor import (
@@ -28,6 +31,7 @@ from apps.watchlists.core.service.line_title_extractor import (
 )
 from apps.watchlists.core.service.watchlist_import_service import (
     WatchlistImportService,
+    fallback_choice,
     match_title,
 )
 from apps.watchlists.core.service.watchlist_service import WatchlistService
@@ -185,29 +189,40 @@ def test_match_no_candidates_not_found() -> None:
 # --- service -----------------------------------------------------------------
 
 
-def _service(
+@dataclass
+class Setup:
+    service: WatchlistImportService
+    imports: InMemoryTextImportsRepository
+    watchlist: InMemoryWatchlistRepository
+    resolver: FakeTitleResolver | None
+
+
+def _setup(
     llm: FakeTitleExtractor | None,
     catalog: list[TitleCandidateDTO] = CATALOG,
-    in_watchlist: set[UUID] | None = None,
-    limit: int = 5,
+    resolver: FakeTitleResolver | None = None,
     external: dict[str, TitleCandidateDTO] | None = None,
-) -> tuple[WatchlistImportService, InMemoryTextImportsRepository]:
+    limit: int = 5,
+) -> Setup:
     transactions = FakeTransactionManager()
     imports = InMemoryTextImportsRepository(transactions)
-    matches = StaticTitleMatchQueryService(list(catalog), in_watchlist)
+    watchlist = InMemoryWatchlistRepository(transactions)
+    matches = StaticTitleMatchQueryService(list(catalog))
     service = WatchlistImportService(
         llm_extractor=llm,
         line_extractor=LineTitleExtractor(),
+        llm_resolver=resolver,
         title_match_query_service=matches,
         title_lookup=(
             FakeTitleLookup(matches, external) if external is not None else None
         ),
+        watchlist_repo=watchlist,
         text_imports_repo=imports,
         transactions=transactions,
         llm_imports_per_day=limit,
         clock=lambda: NOW,
     )
-    return service, imports
+    return Setup(service, imports, watchlist, resolver)
 
 
 def _llm(*titles: ExtractedTitle) -> FakeTitleExtractor:
@@ -216,19 +231,21 @@ def _llm(*titles: ExtractedTitle) -> FakeTitleExtractor:
     )
 
 
-def test_preview_with_llm_matches_and_logs_usage() -> None:
+def _statuses(setup: Setup) -> dict[UUID, WatchStatus]:
+    return {movie_id: e.status for (_, movie_id), e in setup.watchlist.entries.items()}
+
+
+def test_import_adds_found_titles_with_status_and_logs_usage() -> None:
     llm = _llm(ExtractedTitle("Титаник", year=1997), ExtractedTitle("Nothing here"))
-    service, imports = _service(llm)
+    setup = _setup(llm)
 
-    preview = service.preview(USER_ID, "whatever")
+    result = setup.service.import_list(USER_ID, "x", WatchStatus.WATCHED)
 
-    assert preview.extractor is Extractor.CLAUDE
-    assert not preview.llm_limit_reached
-    assert [(i.query, i.status) for i in preview.items] == [
-        ("Титаник", MatchStatus.MATCHED),
-        ("Nothing here", MatchStatus.NOT_FOUND),
-    ]
-    (logged,) = imports.imports
+    assert result.extractor is Extractor.CLAUDE
+    assert result.added == [TITANIC]
+    assert result.not_found == ["Nothing here"]
+    assert _statuses(setup) == {TITANIC.movie_id: WatchStatus.WATCHED}
+    (logged,) = setup.imports.imports
     assert (logged.extractor, logged.titles_count, logged.input_tokens) == (
         Extractor.CLAUDE,
         2,
@@ -236,47 +253,82 @@ def test_preview_with_llm_matches_and_logs_usage() -> None:
     )
 
 
-def test_preview_marks_titles_already_in_list_and_drops_duplicates() -> None:
-    llm = _llm(ExtractedTitle("Titanic"), ExtractedTitle("Титаник"))
-    service, _ = _service(llm, in_watchlist={TITANIC.movie_id})
+def test_import_keeps_titles_already_in_list_and_drops_repeats() -> None:
+    setup = _setup(_llm(ExtractedTitle("Titanic"), ExtractedTitle("Титаник")))
+    setup.watchlist.entries[(USER_ID, TITANIC.movie_id)] = WatchlistEntry(
+        user_id=USER_ID, movie_id=TITANIC.movie_id, status=WatchStatus.PLANNED
+    )
 
-    preview = service.preview(USER_ID, "x")
+    result = setup.service.import_list(USER_ID, "x", WatchStatus.WATCHED)
 
-    (item,) = preview.items
-    assert item.in_list
-
-
-def test_preview_without_llm_parses_lines() -> None:
-    service, imports = _service(llm=None)
-
-    preview = service.preview(USER_ID, "1. Во все тяжкие\n2. Дюна (1984)")
-
-    assert preview.extractor is Extractor.LINES
-    assert not preview.llm_limit_reached
-    assert [i.candidates[0].movie_id for i in preview.items] == [
-        BREAKING_BAD.movie_id,
-        DUNE_1984.movie_id,
-    ]
-    assert imports.imports[0].extractor is Extractor.LINES
+    assert (result.added, result.already_in_list) == ([], [TITANIC])
+    assert _statuses(setup) == {TITANIC.movie_id: WatchStatus.PLANNED}
 
 
-def test_preview_llm_failure_falls_back_to_lines() -> None:
+def test_import_ambiguous_titles_resolved_by_one_llm_request() -> None:
+    resolver = FakeTitleResolver({"Dune": DUNE_1984.movie_id})
+    llm = _llm(ExtractedTitle("Dune"), ExtractedTitle("Titan"), ExtractedTitle("Zzz"))
+    setup = _setup(llm, resolver=resolver)
+
+    result = setup.service.import_list(USER_ID, "x", WatchStatus.PLANNED)
+
+    # One request for all ambiguous titles; "Titan" (only similar) gets None
+    assert resolver.calls == [["Dune", "Titan"]]
+    assert result.added == [DUNE_1984]
+    assert result.not_found == ["Titan", "Zzz"]
+    assert setup.imports.imports[0].input_tokens == 120 + 50
+
+
+def test_import_no_ambiguous_titles_no_second_llm_request() -> None:
+    resolver = FakeTitleResolver({})
+    setup = _setup(_llm(ExtractedTitle("Во все тяжкие")), resolver=resolver)
+
+    setup.service.import_list(USER_ID, "x", WatchStatus.PLANNED)
+
+    assert resolver.calls == []
+
+
+def test_import_resolver_down_takes_most_popular_exact_and_skips_similar() -> None:
+    llm = _llm(ExtractedTitle("Dune"), ExtractedTitle("Titan"))
+    setup = _setup(llm, resolver=FakeTitleResolver(None))
+
+    result = setup.service.import_list(USER_ID, "x", WatchStatus.PLANNED)
+
+    assert result.added == [DUNE_2021]
+    assert result.not_found == ["Titan"]
+
+
+def test_import_without_llm_parses_lines() -> None:
+    setup = _setup(llm=None)
+
+    result = setup.service.import_list(
+        USER_ID, "1. Во все тяжкие\n2. Дюна (1984)", WatchStatus.WATCHED
+    )
+
+    assert result.extractor is Extractor.LINES
+    assert not result.llm_limit_reached
+    assert result.added == [BREAKING_BAD, DUNE_1984]
+    assert setup.imports.imports[0].extractor is Extractor.LINES
+
+
+def test_import_llm_failure_falls_back_to_lines() -> None:
     llm = FakeTitleExtractor(None)
-    service, _ = _service(llm)
+    setup = _setup(llm)
 
-    preview = service.preview(USER_ID, "Breaking Bad")
+    result = setup.service.import_list(USER_ID, "Breaking Bad", WatchStatus.WATCHED)
 
     assert llm.calls == 1
-    assert preview.extractor is Extractor.LINES
-    assert preview.items[0].status is MatchStatus.MATCHED
+    assert result.extractor is Extractor.LINES
+    assert result.added == [BREAKING_BAD]
 
 
-def test_preview_llm_daily_limit_reached_uses_lines_without_calling_llm() -> None:
+def test_import_llm_daily_limit_reached_uses_no_llm_at_all() -> None:
     llm = _llm(ExtractedTitle("Heat"))
-    service, imports = _service(llm, limit=2)
+    resolver = FakeTitleResolver({})
+    setup = _setup(llm, resolver=resolver, limit=2)
     old = NOW - timedelta(hours=25)
     for created_at in (NOW - timedelta(hours=1), NOW - timedelta(hours=23), old):
-        imports.imports.append(
+        setup.imports.imports.append(
             TextImport(
                 user_id=USER_ID,
                 extractor=Extractor.CLAUDE,
@@ -285,11 +337,22 @@ def test_preview_llm_daily_limit_reached_uses_lines_without_calling_llm() -> Non
             )
         )
 
-    preview = service.preview(USER_ID, "Breaking Bad")
+    result = setup.service.import_list(USER_ID, "Dune", WatchStatus.PLANNED)
 
-    assert llm.calls == 0
-    assert preview.llm_limit_reached
-    assert preview.extractor is Extractor.LINES
+    assert (llm.calls, resolver.calls) == (0, [])
+    assert result.llm_limit_reached
+    assert result.extractor is Extractor.LINES
+    assert result.added == [DUNE_2021]
+
+
+def test_import_long_list_keeps_up_to_400_titles() -> None:
+    titles = [ExtractedTitle(f"Unknown {n}") for n in range(450)]
+    setup = _setup(_llm(*titles), catalog=[])
+
+    result = setup.service.import_list(USER_ID, "x", WatchStatus.PLANNED)
+
+    assert len(result.not_found) == 400
+    assert setup.imports.imports[0].titles_count == 450
 
 
 # --- bulk add ----------------------------------------------------------------
@@ -315,59 +378,47 @@ def test_add_many_adds_new_and_skips_existing_and_repeated() -> None:
     assert watchlist.entries[(USER_ID, new)].status is WatchStatus.PLANNED
 
 
-def test_preview_long_list_keeps_up_to_400_titles() -> None:
-    titles = [ExtractedTitle(f"Unknown {n}") for n in range(450)]
-    service, imports = _service(_llm(*titles), catalog=[])
-
-    preview = service.preview(USER_ID, "x")
-
-    assert len(preview.items) == 400
-    assert imports.imports[0].titles_count == 450
-
-
 # --- titles missing from our catalog ------------------------------------------
 
 MAJOR = candidate("Major", 2014, title_ru="Мажор", kind=TitleKind.SERIES, votes=40)
 
 
-def test_preview_missing_title_is_added_from_external_catalog_and_matched() -> None:
+def test_import_missing_title_is_added_from_external_catalog() -> None:
     llm = _llm(ExtractedTitle("Мажор", original_title="Major"), ExtractedTitle("Heat"))
-    service, _ = _service(llm, external={"Major": MAJOR})
+    setup = _setup(llm, external={"Major": MAJOR})
 
-    preview = service.preview(USER_ID, "x")
+    result = setup.service.import_list(USER_ID, "x", WatchStatus.WATCHED)
 
-    assert [(i.query, i.status) for i in preview.items] == [
-        ("Мажор", MatchStatus.MATCHED),
-        ("Heat", MatchStatus.NOT_FOUND),
-    ]
-    assert preview.items[0].candidates == [MAJOR]
+    assert result.added == [MAJOR]
+    assert result.not_found == ["Heat"]
 
 
-def test_preview_only_similar_titles_are_looked_up_too() -> None:
+def test_import_only_similar_titles_are_looked_up_too() -> None:
     similar = candidate("Major League", 1989, votes=900)
-    llm = _llm(ExtractedTitle("Major"))
-    service, _ = _service(llm, catalog=[similar], external={"Major": MAJOR})
-
-    preview = service.preview(USER_ID, "x")
-
-    assert preview.items[0].status is MatchStatus.MATCHED
-    assert preview.items[0].candidates == [MAJOR]
-
-
-def test_preview_exact_matches_are_not_looked_up() -> None:
-    transactions = FakeTransactionManager()
-    matches = StaticTitleMatchQueryService(list(CATALOG))
-    lookup = FakeTitleLookup(matches, {})
-    service = WatchlistImportService(
-        llm_extractor=_llm(ExtractedTitle("Во все тяжкие"), ExtractedTitle("Dune")),
-        line_extractor=LineTitleExtractor(),
-        title_match_query_service=matches,
-        title_lookup=lookup,
-        text_imports_repo=InMemoryTextImportsRepository(transactions),
-        transactions=transactions,
-        llm_imports_per_day=5,
+    setup = _setup(
+        _llm(ExtractedTitle("Major")), catalog=[similar], external={"Major": MAJOR}
     )
 
-    service.preview(USER_ID, "x")
+    result = setup.service.import_list(USER_ID, "x", WatchStatus.WATCHED)
+
+    assert result.added == [MAJOR]
+
+
+def test_import_exact_matches_are_not_looked_up() -> None:
+    setup = _setup(
+        _llm(ExtractedTitle("Во все тяжкие"), ExtractedTitle("Titanic")), external={}
+    )
+    lookup = setup.service._lookup  # noqa: SLF001  # the fake records queries
+    assert isinstance(lookup, FakeTitleLookup)
+
+    setup.service.import_list(USER_ID, "x", WatchStatus.WATCHED)
 
     assert lookup.queries == []
+
+
+def test_fallback_choice_most_popular_exact_or_none() -> None:
+    assert (
+        fallback_choice(TitleChoice(ExtractedTitle("Dune"), [DUNE_1984, DUNE_2021]))
+        == DUNE_2021
+    )
+    assert fallback_choice(TitleChoice(ExtractedTitle("Dun"), [DUNE_2021])) is None

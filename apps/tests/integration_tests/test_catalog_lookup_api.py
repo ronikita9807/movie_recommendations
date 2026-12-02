@@ -69,9 +69,9 @@ def test_import_finds_title_missing_from_catalog_via_tmdb(
     login = {"telegramId": 42, "telegramUsername": "harry_potter", "firstName": "H"}
     user_id = client.post("/telegram/login", json=login).json()["userId"]
 
-    preview = client.post(
-        f"/users/{user_id}/watchlist/import", json={"text": "1. Мажор"}
+    result = client.post(
+        f"/users/{user_id}/watchlist/import",
+        json={"text": "1. Мажор", "status": "watched"},
     ).json()
 
-    (item,) = preview["items"]
-    assert (item["status"], item["candidates"][0]["title"]) == ("matched", "Major")
+    assert [movie["title"] for movie in result["added"]] == ["Major"]

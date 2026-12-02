@@ -15,8 +15,8 @@ from apps.watchlists.core.ports.commands.watchlist import (
     WatchlistStatusPublicCommand,
 )
 from apps.watchlists.core.ports.dto.text_import import (
-    ImportPreviewDTO,
     WatchlistBulkAddedDTO,
+    WatchlistImportResultDTO,
 )
 from apps.watchlists.core.ports.dto.watchlist import WatchlistItemDTO, WatchlistPageDTO
 from apps.watchlists.core.ports.queries.watchlist_query_service import (
@@ -156,19 +156,21 @@ def rate_movie(
 
 @router.post(
     "/users/{user_id}/watchlist/import",
-    summary="Разобрать список фильмов из текста",
+    summary="Добавить в список фильмы из текста",
     description=(
         "Находит в тексте названия (по одному на строку, с нумерацией, оценками, "
-        "комментариями — неважно) и сопоставляет их с каталогом. **Ничего не "
-        "добавляет**: результат показывают пользователю, а выбранное добавляют "
-        "через `POST /users/{userId}/watchlist/bulk`.\n\n"
-        "Разбор — через Claude, не больше `LLM_IMPORTS_PER_DAY` раз за 24 часа на "
-        "пользователя; без ключа, при ошибке Claude или сверх лимита — по строкам "
-        "(`extractor`: `claude` / `lines`, `llmLimitReached`).\n\n"
-        "`status` у каждого названия: `matched` — найдено одно, `ambiguous` — "
-        "нужно выбрать из `candidates` (до 3), `not_found` — нет в каталоге."
+        "комментариями — неважно), сопоставляет их с каталогом и **сразу "
+        "добавляет** найденные со статусом `status`. Уже бывшие в списке не "
+        "меняются (`alreadyInList`); лишнее пользователь убирает потом "
+        "(`DELETE /users/{userId}/watchlist/{movieId}`).\n\n"
+        "Не больше двух запросов к Claude на импорт: разбор текста и выбор среди "
+        "нескольких подходящих тайтлов (одним запросом для всех). Тайтлы, которых "
+        "нет в каталоге, ищутся в TMDB. Claude — не больше `LLM_IMPORTS_PER_DAY` "
+        "импортов за 24 часа на пользователя; без ключа, при ошибке или сверх "
+        "лимита — разбор по строкам и самый популярный из точных совпадений "
+        "(`extractor`: `claude` / `lines`, `llmLimitReached`)."
     ),
-    response_model=ImportPreviewDTO,
+    response_model=WatchlistImportResultDTO,
     responses={404: {"model": ErrorResponse, "description": "Пользователь не найден"}},
 )
 @inject
@@ -178,8 +180,8 @@ def import_watchlist_text(
     service: WatchlistImportService = Depends(
         Provide[Container.watchlist_import_service]
     ),
-) -> ImportPreviewDTO:
-    return service.preview(user_id, command.text)
+) -> WatchlistImportResultDTO:
+    return service.import_list(user_id, command.text, command.status)
 
 
 @router.post(

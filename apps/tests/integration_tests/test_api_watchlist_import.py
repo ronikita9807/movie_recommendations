@@ -18,10 +18,18 @@ def _user(client: TestClient) -> str:
     return client.post("/telegram/login", json=login).json()["userId"]
 
 
-def _import(client: TestClient, user_id: str, text: str) -> dict[str, Any]:
-    response = client.post(f"/users/{user_id}/watchlist/import", json={"text": text})
+def _import(
+    client: TestClient, user_id: str, text: str, status: str = "planned"
+) -> dict[str, Any]:
+    response = client.post(
+        f"/users/{user_id}/watchlist/import", json={"text": text, "status": status}
+    )
     assert response.status_code == 200, response.json()
     return response.json()
+
+
+def _titles(movies: list[dict[str, Any]]) -> list[str]:
+    return [movie["title"] for movie in movies]
 
 
 @pytest.fixture
@@ -39,41 +47,33 @@ def llm(app_container: Container) -> Iterator[FakeTitleExtractor]:
     app_container.watchlist_import_service.reset()
 
 
-def test_import_without_claude_key_parses_lines_and_matches_catalog(
+def test_import_without_claude_key_adds_exact_matches_with_status(
     client: TestClient,
 ) -> None:
     client.post("/update-movies")
     user_id = _user(client)
 
-    preview = _import(client, user_id, "1. titanic — 9/10\n2. Navigatr\n3. Zzzzzz")
+    result = _import(
+        client, user_id, "1. titanic — 9/10\n2. Navigatr\n3. Zzzzzz", "watched"
+    )
 
-    assert preview["extractor"] == "lines"
-    assert [(i["query"], i["status"]) for i in preview["items"]] == [
-        ("titanic", "matched"),
-        ("Navigatr", "ambiguous"),  # similar (trigrams): the user confirms
-        ("Zzzzzz", "not_found"),
-    ]
-    assert preview["items"][0]["candidates"][0]["title"] == "Titanic"
-    assert preview["items"][1]["candidates"][0]["title"] == "The Navigator"
+    assert result["extractor"] == "lines"
+    assert _titles(result["added"]) == ["Titanic"]
+    # Only similar ("The Navigator") is not guessed without the LLM
+    assert result["notFound"] == ["Navigatr", "Zzzzzz"]
+    (item,) = client.get(f"/users/{user_id}/watchlist").json()["items"]
+    assert (item["title"], item["status"]) == ("Titanic", "watched")
 
 
-def test_import_then_bulk_add_skips_titles_already_in_list(
-    client: TestClient,
-) -> None:
+def test_import_again_keeps_titles_already_in_list(client: TestClient) -> None:
     client.post("/update-movies")
     user_id = _user(client)
-    first = _import(client, user_id, "Titanic\nAlien")
-    ids = [item["candidates"][0]["movieId"] for item in first["items"]]
-    client.put(f"/users/{user_id}/watchlist/{ids[0]}", json={"status": "watched"})
+    _import(client, user_id, "Titanic", "watched")
 
-    preview = _import(client, user_id, "Titanic\nAlien")
-    added = client.post(
-        f"/users/{user_id}/watchlist/bulk",
-        json={"movieIds": ids, "status": "planned"},
-    ).json()
+    result = _import(client, user_id, "Titanic\nAlien", "planned")
 
-    assert [i["inList"] for i in preview["items"]] == [True, False]
-    assert added == {"added": 1, "skipped": 1}
+    assert _titles(result["added"]) == ["Alien"]
+    assert _titles(result["alreadyInList"]) == ["Titanic"]
     statuses = {
         i["title"]: i["status"]
         for i in client.get(f"/users/{user_id}/watchlist").json()["items"]
@@ -87,30 +87,30 @@ def test_import_with_claude_uses_original_title_and_counts_the_limit(
     client.post("/update-movies")
     user_id = _user(client)
 
-    previews = [_import(client, user_id, "Касабланка") for _ in range(6)]
+    results = [_import(client, user_id, "Касабланка") for _ in range(6)]
 
-    assert [p["extractor"] for p in previews] == ["claude"] * 5 + ["lines"]
-    assert previews[-1]["llmLimitReached"]
+    assert [r["extractor"] for r in results] == ["claude"] * 5 + ["lines"]
+    assert results[-1]["llmLimitReached"]
     assert llm.calls == 5
-    assert previews[0]["items"][0]["candidates"][0]["title"] == "Casablanca"
+    assert _titles(results[0]["added"]) == ["Casablanca"]
 
 
 def test_import_unknown_user_returns_404(client: TestClient) -> None:
     response = client.post(
         "/users/3f2b8c1e-5d4a-4e8b-9c7d-1a2b3c4d5e6f/watchlist/import",
-        json={"text": "Titanic"},
+        json={"text": "Titanic", "status": "planned"},
     )
 
     assert response.status_code == 404
 
 
-def test_import_blank_text_returns_422(client: TestClient) -> None:
-    response = client.post(
-        "/users/3f2b8c1e-5d4a-4e8b-9c7d-1a2b3c4d5e6f/watchlist/import",
-        json={"text": " \n "},
-    )
+def test_import_blank_text_or_no_status_returns_422(client: TestClient) -> None:
+    url = "/users/3f2b8c1e-5d4a-4e8b-9c7d-1a2b3c4d5e6f/watchlist/import"
 
-    assert response.status_code == 422
+    assert (
+        client.post(url, json={"text": " \n ", "status": "planned"}).status_code == 422
+    )
+    assert client.post(url, json={"text": "Titanic"}).status_code == 422
 
 
 def test_bulk_add_unknown_movie_adds_nothing_and_returns_404(

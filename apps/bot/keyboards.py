@@ -16,7 +16,6 @@ from apps.bot.texts import SearchMode
 from apps.movies.core.ports.dto.movie import MovieDTO
 from apps.users.core.ports.dto.telegram_account import TelegramAccountDTO
 from apps.watchlists.core.domain.watchlist_entry import WatchStatus
-from apps.watchlists.core.ports.dto.text_import import TitleCandidateDTO
 from apps.watchlists.core.ports.dto.watchlist import WatchlistItemDTO, WatchlistPageDTO
 
 # Telegram limits callback data to 64 bytes: short prefixes, UUIDs are 36 chars.
@@ -78,22 +77,15 @@ class ListCb(CallbackData, prefix="l"):
     page: int = 0
 
 
-class ImportPickCb(CallbackData, prefix="ip"):
-    """Import: the candidate chosen for an ambiguous title; -1 skips it."""
-
-    session: int
-    item: int
-    choice: int
-
-
 class ImportStatusCb(CallbackData, prefix="is"):
-    """Import: add the chosen titles with this status."""
+    """Import: the status for the titles of the list that is sent next."""
 
-    session: int
     status: WatchStatus
 
 
-class ImportCancelCb(CallbackData, prefix="ic"):
+class ImportRemoveCb(CallbackData, prefix="ir"):
+    """Import: remove some of the added titles (by their numbers)."""
+
     session: int
 
 
@@ -231,42 +223,18 @@ def watchlist(
     return InlineKeyboardMarkup(inline_keyboard=[row for row in rows if row])
 
 
-IMPORT_SKIP_CHOICE = -1
-
-
-def import_choice(
-    session: int, item: int, candidates: Sequence[TitleCandidateDTO]
-) -> InlineKeyboardMarkup:
-    rows = [
-        [
-            _button(
-                texts.candidate_title(candidate),
-                ImportPickCb(session=session, item=item, choice=number),
-            )
-        ]
-        for number, candidate in enumerate(candidates)
-    ]
-    rows.append(
-        [
-            _button(
-                texts.IMPORT_SKIP,
-                ImportPickCb(session=session, item=item, choice=IMPORT_SKIP_CHOICE),
-            ),
-            _button(texts.CANCEL, ImportCancelCb(session=session)),
-        ]
-    )
-    return InlineKeyboardMarkup(inline_keyboard=rows)
-
-
-def import_status(session: int) -> InlineKeyboardMarkup:
+def import_status() -> InlineKeyboardMarkup:
     statuses = [
-        _button(label, ImportStatusCb(session=session, status=status))
+        _button(label, ImportStatusCb(status=status))
         for status, label in texts.STATUS_LABELS.items()
     ]
+    return InlineKeyboardMarkup(inline_keyboard=[statuses[:2], statuses[2:]])
+
+
+def import_remove(session: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            statuses[:2],
-            [statuses[2], _button(texts.CANCEL, ImportCancelCb(session=session))],
+            [_button(texts.BUTTON_REMOVE_EXTRA, ImportRemoveCb(session=session))]
         ]
     )
 
