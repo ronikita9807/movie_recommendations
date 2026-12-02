@@ -78,7 +78,15 @@ def database_url(postgres: PostgresContainer) -> str:
 def app_container(database_url: str) -> Iterator[Container]:
     from apps.main import container
 
-    settings = Settings(database_url=database_url, api_key=SecretStr(API_KEY))
+    # Not from the developer's .env: a real ANTHROPIC_API_KEY or TMDB token
+    # there would make tests call paid external APIs.
+    settings = Settings(
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        database_url=database_url,
+        api_key=SecretStr(API_KEY),
+        anthropic_api_key=None,
+        tmdb_api_token=None,
+    )
     container.settings.override(providers.Object(settings))
     container.vector_representation_service.override(
         providers.Object(KeywordVectorizer(KEYWORDS, dimensions=VECTOR_DIMENSIONS))

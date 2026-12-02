@@ -9,7 +9,7 @@ import logging
 from typing import Literal
 
 import anthropic
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from apps.movies.core.domain.movie import TitleKind
 from apps.watchlists.core.ports.dto.text_import import ExtractedTitle, TitleExtraction
@@ -19,10 +19,12 @@ from apps.watchlists.core.ports.requires.title_extractor import (
 
 logger = logging.getLogger(__name__)
 
-# ~4096 characters of input give at most ~200 titles of ~30 tokens each.
-MAX_OUTPUT_TOKENS = 8192
-# The bot waits up to 120 s for the whole import (IMPORT_TIMEOUT_SECONDS).
-TIMEOUT_SECONDS = 45.0
+# 4096 characters of input are up to ~200 titles; with Cyrillic and the
+# JSON keys that is ~8-10k output tokens. Above ~21k the SDK requires streaming.
+MAX_OUTPUT_TOKENS = 16000
+# A long list takes tens of seconds to generate. The bot waits for the whole
+# import up to IMPORT_TIMEOUT_SECONDS (apps/bot/api_client.py).
+TIMEOUT_SECONDS = 90.0
 
 SYSTEM_PROMPT = """\
 You extract movie and TV series titles from a person's list. The list is \
@@ -69,7 +71,9 @@ class ClaudeTitleExtractor:
             response = self._client.messages.parse(
                 model=self._model,
                 max_tokens=MAX_OUTPUT_TOKENS,
-                # Simple extraction: little thinking needed, keeps it cheap.
+                # Plain extraction needs no reasoning: thinking would only spend
+                # output tokens and time (allowed off at effort high or below).
+                thinking={"type": "disabled"},
                 output_config={"effort": "low"},
                 system=SYSTEM_PROMPT,
                 messages=[{"role": "user", "content": f"<list>\n{text}\n</list>"}],
@@ -77,6 +81,12 @@ class ClaudeTitleExtractor:
             )
         except anthropic.APIError as error:
             raise TitleExtractorUnavailableError(str(error)) from error
+        except ValidationError as error:
+            # The SDK parses the JSON before stop_reason can be checked: an
+            # answer cut off by max_tokens fails here.
+            raise TitleExtractorUnavailableError(
+                f"Answer does not match the schema: {error}"
+            ) from error
         parsed = response.parsed_output
         if response.stop_reason != "end_turn" or parsed is None:
             # max_tokens (cut-off JSON) or refusal: the answer is unusable.
