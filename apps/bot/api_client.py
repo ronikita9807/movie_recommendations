@@ -18,7 +18,14 @@ from apps.users.core.ports.dto.telegram_account import (
     TelegramLoginDTO,
 )
 from apps.watchlists.core.domain.watchlist_entry import WatchStatus
+from apps.watchlists.core.ports.dto.text_import import (
+    ImportPreviewDTO,
+    WatchlistBulkAddedDTO,
+)
 from apps.watchlists.core.ports.dto.watchlist import WatchlistItemDTO, WatchlistPageDTO
+
+# Parsing a list calls Claude: slower than the other endpoints.
+IMPORT_TIMEOUT_SECONDS = 120
 
 _MOVIES = TypeAdapter(list[MovieDTO])
 _ACCOUNTS = TypeAdapter(list[TelegramAccountDTO])
@@ -109,6 +116,24 @@ class MoviesApiClient:
             params["status"] = status.value
         data = await self._request("GET", f"/users/{user_id}/watchlist", params=params)
         return WatchlistPageDTO.model_validate(data)
+
+    async def import_text(self, user_id: UUID, text: str) -> ImportPreviewDTO:
+        data = await self._request(
+            "POST",
+            f"/users/{user_id}/watchlist/import",
+            json={"text": text},
+            timeout=IMPORT_TIMEOUT_SECONDS,
+        )
+        return ImportPreviewDTO.model_validate(data)
+
+    async def add_many(
+        self, user_id: UUID, movie_ids: list[UUID], status: WatchStatus
+    ) -> WatchlistBulkAddedDTO:
+        body = {"movieIds": [str(m) for m in movie_ids], "status": status.value}
+        data = await self._request(
+            "POST", f"/users/{user_id}/watchlist/bulk", json=body
+        )
+        return WatchlistBulkAddedDTO.model_validate(data)
 
     async def invite(self, telegram_username: str) -> None:
         await self._request(

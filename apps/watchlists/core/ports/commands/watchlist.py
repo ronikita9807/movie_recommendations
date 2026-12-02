@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from pydantic import ConfigDict, Field
+from pydantic import UUID4, ConfigDict, Field
 
 from apps.reviews.core.domain.review import ReviewScore
 from apps.shared.core.ports.commands import PublicCommand
@@ -21,3 +21,36 @@ class RatingPublicCommand(PublicCommand):
     score: ReviewScore
     # None keeps the text of an existing review.
     text: Annotated[str, Field(min_length=1, max_length=4000)] | None = None
+
+
+# Telegram messages are at most 4096 characters.
+MAX_IMPORT_TEXT_LENGTH = 4096
+MAX_BULK_MOVIES = 200
+
+
+class WatchlistImportPublicCommand(PublicCommand):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [{"text": "1. Титаник (1997) — 9/10\nBreaking Bad\nДюна"}]
+        }
+    )
+
+    text: Annotated[
+        str, Field(min_length=1, max_length=MAX_IMPORT_TEXT_LENGTH, pattern=r"\S")
+    ]
+
+
+class WatchlistBulkAddPublicCommand(PublicCommand):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "movieIds": ["8a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d"],
+                    "status": "planned",
+                }
+            ]
+        }
+    )
+
+    movie_ids: Annotated[list[UUID4], Field(min_length=1, max_length=MAX_BULK_MOVIES)]
+    status: WatchStatus

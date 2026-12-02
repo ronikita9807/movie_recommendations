@@ -7,7 +7,6 @@ from uuid import UUID
 
 from aiogram import BaseMiddleware, Bot, F, Router
 from aiogram.enums import ChatAction
-from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart, ExceptionTypeFilter
 from aiogram.types import (
     CallbackQuery,
@@ -20,6 +19,7 @@ from aiogram.types import (
 
 from apps.bot import keyboards, texts
 from apps.bot.api_client import ApiError, MoviesApiClient, NoAccessError, NotFoundError
+from apps.bot.importing import build_import_router
 from apps.bot.keyboards import (
     LIST_PAGE_SIZE,
     SEARCH_PAGE_SIZE,
@@ -35,6 +35,7 @@ from apps.bot.keyboards import (
     UndoRemoveCb,
 )
 from apps.bot.memory import BotMemory, LastSearch
+from apps.bot.messages import callback_message, edit
 from apps.bot.texts import SearchMode
 from apps.movies.core.ports.dto.movie import MovieDTO
 from apps.watchlists.core.domain.watchlist_entry import WatchStatus
@@ -88,32 +89,29 @@ async def _reply(event: TelegramObject, text: str) -> None:
         await event.answer(text, show_alert=True)
 
 
-async def edit(
-    message: Message, text: str, markup: InlineKeyboardMarkup | None
-) -> None:
-    try:
-        await message.edit_text(text, reply_markup=markup)
-    except TelegramBadRequest as error:
-        # Pressing a button that leads to the same content is not an error.
-        if "message is not modified" not in str(error):
-            raise
-
-
-def callback_message(callback: CallbackQuery) -> Message | None:
-    # Messages older than 48 hours come as InaccessibleMessage.
-    return callback.message if isinstance(callback.message, Message) else None
-
-
 def build_router(api: MoviesApiClient, memory: BotMemory, admin_contact: str) -> Router:
-    router = Router(name="bot")
+    """Everything for users with access: login runs once for all child routers.
+
+    Import goes first: while a list is awaited, the text is the list, not a
+    search query (the catch-all search handler is in the main router)."""
+    root = Router(name="bot")
     auth = AuthMiddleware(api, memory, admin_contact)
-    router.message.outer_middleware(auth)
-    router.callback_query.outer_middleware(auth)
+    root.message.outer_middleware(auth)
+    root.callback_query.outer_middleware(auth)
+    root.include_routers(
+        build_import_router(api, memory), _build_main_router(api, memory)
+    )
+    return root
+
+
+def _build_main_router(api: MoviesApiClient, memory: BotMemory) -> Router:
+    router = Router(name="main")
 
     # --- commands and menu -------------------------------------------------
 
     @router.message(CommandStart())
-    async def start(message: Message) -> None:
+    async def start(message: Message, event_from_user: User) -> None:
+        memory.awaiting_import.discard(event_from_user.id)
         name = message.from_user.first_name if message.from_user else ""
         await message.answer(texts.welcome(name), reply_markup=keyboards.main_menu())
 
@@ -123,11 +121,13 @@ def build_router(api: MoviesApiClient, memory: BotMemory, admin_contact: str) ->
 
     @router.message(F.text == texts.BUTTON_BY_NAME)
     async def mode_by_name(message: Message, event_from_user: User) -> None:
+        memory.awaiting_import.discard(event_from_user.id)
         memory.modes[event_from_user.id] = SearchMode.NAME
         await message.answer(texts.ASK_NAME)
 
     @router.message(F.text == texts.BUTTON_BY_DESCRIPTION)
     async def mode_by_description(message: Message, event_from_user: User) -> None:
+        memory.awaiting_import.discard(event_from_user.id)
         memory.modes[event_from_user.id] = SearchMode.DESCRIPTION
         await message.answer(texts.ASK_DESCRIPTION)
 

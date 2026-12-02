@@ -8,7 +8,14 @@ from apps.bot import keyboards, texts
 from apps.bot.keyboards import ListCb, StatusCb, UndoRemoveCb
 from apps.movies.core.domain.movie import TitleKind
 from apps.movies.core.ports.dto.movie import MovieDTO
+from apps.watchlists.core.domain.text_import import Extractor
 from apps.watchlists.core.domain.watchlist_entry import WatchStatus
+from apps.watchlists.core.ports.dto.text_import import (
+    ImportItemDTO,
+    ImportPreviewDTO,
+    MatchStatus,
+    TitleCandidateDTO,
+)
 from apps.watchlists.core.ports.dto.watchlist import WatchlistItemDTO, WatchlistPageDTO
 
 NOW = datetime(2026, 11, 30, tzinfo=UTC)
@@ -205,3 +212,36 @@ def test_series_card_shows_seasons_rating_russian_overview_and_tmdb_link() -> No
 
 def test_help_credits_tmdb() -> None:
     assert "themoviedb.org" in texts.HELP
+
+
+def test_import_summary_of_the_longest_list_fits_a_telegram_message() -> None:
+    long_title = "Очень длинное название фильма " * 5
+    candidate = TitleCandidateDTO(
+        movie_id=uuid4(),
+        kind=TitleKind.SERIES,
+        title=long_title,
+        title_ru=long_title.upper(),
+        release_year=2000,
+        tmdb_votes=None,
+    )
+    items = [
+        ImportItemDTO(
+            query=long_title,
+            year=None,
+            status=status,
+            candidates=[candidate] if status is not MatchStatus.NOT_FOUND else [],
+            in_list=in_list,
+        )
+        for status, in_list in [
+            (MatchStatus.MATCHED, False),
+            (MatchStatus.MATCHED, True),
+            (MatchStatus.AMBIGUOUS, False),
+            (MatchStatus.NOT_FOUND, False),
+        ]
+        for _ in range(50)
+    ]
+    preview = ImportPreviewDTO(
+        items=items, extractor=Extractor.LINES, llm_limit_reached=True
+    )
+
+    assert len(texts.import_summary(preview)) <= 4096

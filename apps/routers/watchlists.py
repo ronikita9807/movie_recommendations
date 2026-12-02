@@ -10,11 +10,20 @@ from apps.shared.core.exceptions import NotFoundError
 from apps.watchlists.core.domain.watchlist_entry import WatchStatus
 from apps.watchlists.core.ports.commands.watchlist import (
     RatingPublicCommand,
+    WatchlistBulkAddPublicCommand,
+    WatchlistImportPublicCommand,
     WatchlistStatusPublicCommand,
+)
+from apps.watchlists.core.ports.dto.text_import import (
+    ImportPreviewDTO,
+    WatchlistBulkAddedDTO,
 )
 from apps.watchlists.core.ports.dto.watchlist import WatchlistItemDTO, WatchlistPageDTO
 from apps.watchlists.core.ports.queries.watchlist_query_service import (
     WatchlistQueryService,
+)
+from apps.watchlists.core.service.watchlist_import_service import (
+    WatchlistImportService,
 )
 from apps.watchlists.core.service.watchlist_service import WatchlistService
 
@@ -143,3 +152,50 @@ def rate_movie(
 ) -> WatchlistItemDTO:
     service.rate(user_id, movie_id, command)
     return _item_or_404(query_service, user_id, movie_id)
+
+
+@router.post(
+    "/users/{user_id}/watchlist/import",
+    summary="Разобрать список фильмов из текста",
+    description=(
+        "Находит в тексте названия (по одному на строку, с нумерацией, оценками, "
+        "комментариями — неважно) и сопоставляет их с каталогом. **Ничего не "
+        "добавляет**: результат показывают пользователю, а выбранное добавляют "
+        "через `POST /users/{userId}/watchlist/bulk`.\n\n"
+        "Разбор — через Claude, не больше `LLM_IMPORTS_PER_DAY` раз за 24 часа на "
+        "пользователя; без ключа, при ошибке Claude или сверх лимита — по строкам "
+        "(`extractor`: `claude` / `lines`, `llmLimitReached`).\n\n"
+        "`status` у каждого названия: `matched` — найдено одно, `ambiguous` — "
+        "нужно выбрать из `candidates` (до 3), `not_found` — нет в каталоге."
+    ),
+    response_model=ImportPreviewDTO,
+    responses={404: {"model": ErrorResponse, "description": "Пользователь не найден"}},
+)
+@inject
+def import_watchlist_text(
+    user_id: UserId,
+    command: WatchlistImportPublicCommand,
+    service: WatchlistImportService = Depends(
+        Provide[Container.watchlist_import_service]
+    ),
+) -> ImportPreviewDTO:
+    return service.preview(user_id, command.text)
+
+
+@router.post(
+    "/users/{user_id}/watchlist/bulk",
+    summary="Добавить несколько фильмов в список",
+    description=(
+        "Одной транзакцией: либо добавляются все, либо ни один. Фильмы, которые "
+        "уже есть в списке, сохраняют свой статус и считаются в `skipped`."
+    ),
+    response_model=WatchlistBulkAddedDTO,
+    responses={404: _NO_USER_OR_MOVIE},
+)
+@inject
+def bulk_add_to_watchlist(
+    user_id: UserId,
+    command: WatchlistBulkAddPublicCommand,
+    service: WatchlistService = Depends(Provide[Container.watchlist_service]),
+) -> WatchlistBulkAddedDTO:
+    return service.add_many(user_id, command.movie_ids, command.status)
