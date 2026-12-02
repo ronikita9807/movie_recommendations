@@ -9,6 +9,7 @@ from html import escape
 
 from apps.movies.core.domain.movie import TitleKind
 from apps.movies.core.ports.dto.movie import MovieDTO
+from apps.users.core.ports.dto.telegram_account import TelegramAccountDTO
 from apps.watchlists.core.domain.watchlist_entry import WatchStatus
 from apps.watchlists.core.ports.dto.watchlist import WatchlistItemDTO, WatchlistPageDTO
 
@@ -194,3 +195,73 @@ def watchlist_page(
     if page.total > len(page.items):
         lines += ["", f"{offset + 1}–{last} из {page.total}"]
     return "\n".join(lines)
+
+
+# --- admin -----------------------------------------------------------------
+
+ADMIN_COMMANDS: dict[str, str] = {
+    "invite": "Дать доступ: /invite @ник",
+    "users": "Кто имеет доступ",
+    "revoke": "Забрать доступ: /revoke @ник",
+}
+INVITE_USAGE = "Напиши ники через пробел: /invite @nick1 @nick2"
+REVOKE_USAGE = "Напиши ник: /revoke @nick — или выбери в /users."
+NO_ACCOUNTS = "Доступа пока ни у кого нет. Пригласи: /invite @ник"
+REVOKE_CONFIRM = "🗑 Да, удалить"
+ACCOUNT_GONE = "Этого доступа уже нет."
+
+
+def account_label(username: str | None, telegram_id: int | None) -> str:
+    return f"@{username}" if username else f"id {telegram_id}"
+
+
+def invite_results(
+    invited: Sequence[str], existing: Sequence[str], invalid: Sequence[str]
+) -> str:
+    lines = []
+    if invited:
+        lines.append("✅ Доступ выдан: " + ", ".join(f"@{n}" for n in invited))
+        lines.append("Пусть напишут боту /start.")
+    if existing:
+        lines.append("Уже были в списке: " + ", ".join(f"@{n}" for n in existing))
+    if invalid:
+        lines.append(
+            "Не похоже на ник Telegram (5–32 символа: латиница, цифры, _): "
+            + ", ".join(escape(n) for n in invalid)
+        )
+    return "\n".join(lines)
+
+
+def accounts_list(accounts: Sequence[TelegramAccountDTO], note: str | None) -> str:
+    if not accounts:
+        lines = [NO_ACCOUNTS]
+    else:
+        lines = [f"<b>Доступ к боту</b> · {len(accounts)}", ""]
+        for account in accounts:
+            label = account_label(account.telegram_username, account.telegram_id)
+            state = (
+                f"заходил с {account.linked_at:%d.%m.%Y}"
+                if account.linked_at
+                else "ещё не заходил"
+            )
+            lines.append(f"{label} — {state}")
+        lines += ["", "Чтобы забрать доступ, нажми на ник."]
+    if note:
+        lines += ["", f"<i>{escape(note)}</i>"]
+    return "\n".join(lines)
+
+
+def revoke_question(label: str, linked: bool) -> str:
+    if not linked:
+        return f"Отменить приглашение {label}?"
+    return (
+        f"Забрать доступ у {label}?\nЕго список и оценки удалятся <b>безвозвратно</b>."
+    )
+
+
+def revoked(label: str) -> str:
+    return f"Доступ {label} удалён."
+
+
+def not_in_accounts(username: str) -> str:
+    return f"@{escape(username)} нет в списке доступа."

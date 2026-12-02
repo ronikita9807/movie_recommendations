@@ -88,7 +88,7 @@ async def _reply(event: TelegramObject, text: str) -> None:
         await event.answer(text, show_alert=True)
 
 
-async def _edit(
+async def edit(
     message: Message, text: str, markup: InlineKeyboardMarkup | None
 ) -> None:
     try:
@@ -99,7 +99,7 @@ async def _edit(
             raise
 
 
-def _callback_message(callback: CallbackQuery) -> Message | None:
+def callback_message(callback: CallbackQuery) -> Message | None:
     # Messages older than 48 hours come as InaccessibleMessage.
     return callback.message if isinstance(callback.message, Message) else None
 
@@ -160,11 +160,11 @@ def build_router(api: MoviesApiClient, memory: BotMemory, admin_contact: str) ->
         movies, has_more = await search_page(mode, query, page)
         if not movies:
             text = texts.NOTHING_FOUND[mode] if page == 0 else texts.NO_MORE_RESULTS
-            await _edit(target, text, None)
+            await edit(target, text, None)
             return
         memory.last_searches[telegram_id] = LastSearch(mode=mode, query=query)
         first = page * SEARCH_PAGE_SIZE + 1
-        await _edit(
+        await edit(
             target,
             texts.search_results(movies, first),
             keyboards.search_results(movies, first, page + 1 if has_more else None),
@@ -202,7 +202,7 @@ def build_router(api: MoviesApiClient, memory: BotMemory, admin_contact: str) ->
         await callback.answer()
         memory.modes[event_from_user.id] = callback_data.mode
         pending = memory.pending_queries.pop(event_from_user.id, None)
-        message = _callback_message(callback)
+        message = callback_message(callback)
         if message is None:
             return
         if pending is None:
@@ -211,10 +211,10 @@ def build_router(api: MoviesApiClient, memory: BotMemory, admin_contact: str) ->
                 if callback_data.mode is SearchMode.NAME
                 else texts.ASK_DESCRIPTION
             )
-            await _edit(message, ask, None)
+            await edit(message, ask, None)
             return
         await bot.send_chat_action(message.chat.id, ChatAction.TYPING)
-        await _edit(message, texts.SEARCHING, None)
+        await edit(message, texts.SEARCHING, None)
         await show_search(
             message, event_from_user.id, callback_data.mode, pending, page=0
         )
@@ -225,7 +225,7 @@ def build_router(api: MoviesApiClient, memory: BotMemory, admin_contact: str) ->
     ) -> None:
         await callback.answer()
         last = memory.last_searches.get(event_from_user.id)
-        message = _callback_message(callback)
+        message = callback_message(callback)
         if last is None or message is None:
             await callback.answer(texts.OUTDATED, show_alert=True)
             return
@@ -249,19 +249,19 @@ def build_router(api: MoviesApiClient, memory: BotMemory, admin_contact: str) ->
         callback: CallbackQuery, user_id: UUID, movie_id: UUID
     ) -> None:
         card = await render_card(user_id, movie_id)
-        message = _callback_message(callback)
+        message = callback_message(callback)
         if card is None or message is None:
             await callback.answer(texts.OUTDATED, show_alert=True)
             return
         await callback.answer()
-        await _edit(message, *card)
+        await edit(message, *card)
 
     @router.callback_query(OpenMovieCb.filter())
     async def open_movie(
         callback: CallbackQuery, callback_data: OpenMovieCb, user_id: UUID
     ) -> None:
         card = await render_card(user_id, callback_data.movie_id)
-        message = _callback_message(callback)
+        message = callback_message(callback)
         if card is None or message is None:
             await callback.answer(texts.OUTDATED, show_alert=True)
             return
@@ -292,7 +292,7 @@ def build_router(api: MoviesApiClient, memory: BotMemory, admin_contact: str) ->
     @router.callback_query(AskRatingCb.filter())
     async def ask_rating(callback: CallbackQuery, callback_data: AskRatingCb) -> None:
         await callback.answer()
-        message = _callback_message(callback)
+        message = callback_message(callback)
         if message is not None:
             await message.edit_reply_markup(
                 reply_markup=keyboards.rating(callback_data.movie_id)
@@ -311,14 +311,14 @@ def build_router(api: MoviesApiClient, memory: BotMemory, admin_contact: str) ->
     ) -> None:
         movie_id = callback_data.movie_id
         item = await api.get_watchlist_item(user_id, movie_id)
-        message = _callback_message(callback)
+        message = callback_message(callback)
         if item is None or message is None:
             await redraw_card(callback, user_id, movie_id)
             return
         await api.remove(user_id, movie_id)
         movie = await api.get_movie(movie_id)
         await callback.answer()
-        await _edit(
+        await edit(
             message,
             texts.movie_card(movie, None, note=texts.REMOVED_NOTE),
             keyboards.removed(movie_id, item.status),
@@ -331,13 +331,13 @@ def build_router(api: MoviesApiClient, memory: BotMemory, admin_contact: str) ->
         callback: CallbackQuery, callback_data: ListCb, user_id: UUID
     ) -> None:
         await callback.answer()
-        message = _callback_message(callback)
+        message = callback_message(callback)
         if message is None:
             return
         status: WatchStatus | None = callback_data.status
         offset = callback_data.page * LIST_PAGE_SIZE
         page = await api.list_watchlist(user_id, status, LIST_PAGE_SIZE, offset)
-        await _edit(
+        await edit(
             message,
             texts.watchlist_page(page, offset, status),
             keyboards.watchlist(page, status, callback_data.page),

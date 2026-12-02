@@ -84,6 +84,7 @@ services:
       API_BASE_URL: http://api:8000
       API_KEY: ${API_KEY:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      ADMIN_TELEGRAM_IDS: ${ADMIN_TELEGRAM_IDS:-}
     depends_on:
       api:
         condition: service_healthy

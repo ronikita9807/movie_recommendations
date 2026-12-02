@@ -13,11 +13,15 @@ import httpx
 from pydantic import TypeAdapter
 
 from apps.movies.core.ports.dto.movie import MovieDTO
-from apps.users.core.ports.dto.telegram_account import TelegramLoginDTO
+from apps.users.core.ports.dto.telegram_account import (
+    TelegramAccountDTO,
+    TelegramLoginDTO,
+)
 from apps.watchlists.core.domain.watchlist_entry import WatchStatus
 from apps.watchlists.core.ports.dto.watchlist import WatchlistItemDTO, WatchlistPageDTO
 
 _MOVIES = TypeAdapter(list[MovieDTO])
+_ACCOUNTS = TypeAdapter(list[TelegramAccountDTO])
 
 
 class ApiError(Exception):
@@ -30,6 +34,10 @@ class NoAccessError(ApiError):
 
 class NotFoundError(ApiError):
     """User, movie or watchlist entry does not exist (HTTP 404)."""
+
+
+class AlreadyExistsError(ApiError):
+    """The object already exists (HTTP 400), e.g. the username is invited."""
 
 
 class MoviesApiClient:
@@ -102,6 +110,19 @@ class MoviesApiClient:
         data = await self._request("GET", f"/users/{user_id}/watchlist", params=params)
         return WatchlistPageDTO.model_validate(data)
 
+    async def invite(self, telegram_username: str) -> None:
+        await self._request(
+            "POST", "/telegram-accounts", json={"telegramUsername": telegram_username}
+        )
+
+    async def list_accounts(self) -> list[TelegramAccountDTO]:
+        return _ACCOUNTS.validate_python(
+            await self._request("GET", "/telegram-accounts")
+        )
+
+    async def revoke(self, telegram_account_id: UUID) -> None:
+        await self._request("DELETE", f"/telegram-accounts/{telegram_account_id}")
+
     # Any: parsed JSON of any shape; each caller validates it into its DTO.
     async def _request(self, method: str, path: str, **kwargs: Any) -> Any:
         try:
@@ -112,6 +133,8 @@ class MoviesApiClient:
             raise NoAccessError(response.text)
         if response.status_code == httpx.codes.NOT_FOUND:
             raise NotFoundError(response.text)
+        if response.status_code == httpx.codes.BAD_REQUEST:
+            raise AlreadyExistsError(response.text)
         if response.is_error:
             raise ApiError(
                 f"{method} {path} -> {response.status_code}: {response.text}"
