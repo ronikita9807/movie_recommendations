@@ -78,6 +78,40 @@ def test_line_extractor_one_title_per_line() -> None:
     assert extraction.input_tokens == extraction.output_tokens == 0
 
 
+# A real list (user's sample): numbering, stray spaces, any case.
+REAL_LIST = "\n".join(
+    [
+        "1. Папик ",
+        "2.  Ведьмак ",
+        "3. Стрела ",
+        "10. конец гребаного мира ",
+        "11. everything sucks ",
+        "12. ТЬМА ",
+        "26. Мажор ",
+        "27. Молодёжка ",
+        "28. Во все тяжкие ",
+        "29. Выстрел",
+    ]
+)
+
+
+def test_line_extractor_real_list_keeps_titles_as_written() -> None:
+    extraction = LineTitleExtractor().extract(REAL_LIST)
+
+    assert [t.title for t in extraction.titles] == [
+        "Папик",
+        "Ведьмак",
+        "Стрела",
+        "конец гребаного мира",
+        "everything sucks",
+        "ТЬМА",
+        "Мажор",
+        "Молодёжка",
+        "Во все тяжкие",
+        "Выстрел",
+    ]
+
+
 # --- matching ----------------------------------------------------------------
 
 
