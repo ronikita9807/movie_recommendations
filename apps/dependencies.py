@@ -51,9 +51,22 @@ from apps.users.infra.queries.sql_telegram_accounts_query_service import (
 from apps.users.infra.queries.sql_users_query_service import (
     PostgreSQLUsersQueryService,
 )
+from apps.watchlists.core.service.line_title_extractor import LineTitleExtractor
+from apps.watchlists.core.service.watchlist_import_service import (
+    WatchlistImportService,
+)
 from apps.watchlists.core.service.watchlist_service import WatchlistService
+from apps.watchlists.infra.extractors.claude_title_extractor import (
+    create_claude_title_extractor,
+)
+from apps.watchlists.infra.persistence.database.text_import.sql_text_imports_repo import (  # noqa: E501
+    PostgreSQLTextImportsRepository,
+)
 from apps.watchlists.infra.persistence.database.watchlist_entry.sql_watchlist_repo import (  # noqa: E501
     PostgreSQLWatchlistRepository,
+)
+from apps.watchlists.infra.queries.sql_title_match_query_service import (
+    PostgreSQLTitleMatchQueryService,
 )
 from apps.watchlists.infra.queries.sql_watchlist_query_service import (
     PostgreSQLWatchlistQueryService,
@@ -95,6 +108,9 @@ class Container(containers.DeclarativeContainer):
     watchlist_repo = providers.Singleton(
         PostgreSQLWatchlistRepository, session_manager=db
     )
+    text_imports_repo = providers.Singleton(
+        PostgreSQLTextImportsRepository, session_manager=db
+    )
 
     movie_vectors_query_service = providers.Singleton(
         PostgreSQLMovieVectorsQueryService, session_manager=db
@@ -113,6 +129,9 @@ class Container(containers.DeclarativeContainer):
     )
     watchlist_query_service = providers.Singleton(
         PostgreSQLWatchlistQueryService, session_manager=db
+    )
+    title_match_query_service = providers.Singleton(
+        PostgreSQLTitleMatchQueryService, session_manager=db
     )
 
     movies_data_service = providers.ThreadSafeSingleton(
@@ -183,4 +202,26 @@ class Container(containers.DeclarativeContainer):
         catalog_source=catalog_source,
         movies_repo=movies_repo,
         transactions=db,
+    )
+    # None without ANTHROPIC_API_KEY: imports parse the text line by line.
+    llm_title_extractor = providers.Singleton(
+        create_claude_title_extractor,
+        api_key=providers.Callable(
+            lambda settings: (
+                settings.anthropic_api_key.get_secret_value()
+                if settings.anthropic_api_key
+                else None
+            ),
+            settings,
+        ),
+        model=settings.provided.anthropic_model,
+    )
+    watchlist_import_service = providers.Singleton(
+        WatchlistImportService,
+        llm_extractor=llm_title_extractor,
+        line_extractor=providers.Singleton(LineTitleExtractor),
+        title_match_query_service=title_match_query_service,
+        text_imports_repo=text_imports_repo,
+        transactions=db,
+        llm_imports_per_day=settings.provided.llm_imports_per_day,
     )

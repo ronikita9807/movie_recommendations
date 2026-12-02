@@ -8,6 +8,9 @@ from apps.users.infra.persistence.database.telegram_account.telegram_account imp
     TelegramAccountRow,
 )
 from apps.users.infra.persistence.database.user.user import UserRow
+from apps.watchlists.infra.persistence.database.text_import.text_import import (
+    TextImportRow,
+)
 from apps.watchlists.infra.persistence.database.watchlist_entry.watchlist_entry import (
     WatchlistEntryRow,
 )
@@ -21,4 +24,5 @@ def init_all_mappers() -> list[type[Base]]:
         ReviewRow,
         TelegramAccountRow,
         WatchlistEntryRow,
+        TextImportRow,
     ]

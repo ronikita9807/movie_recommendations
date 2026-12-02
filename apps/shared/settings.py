@@ -28,6 +28,12 @@ class Settings(DatabaseSettings):
     # TMDB "API Read Access Token" for the catalog import (CLI import-tmdb).
     # Optional: the API itself works without it.
     tmdb_api_token: SecretStr | None = None
+    # Claude API key for importing lists from text. Optional: without it the
+    # text is parsed line by line.
+    anthropic_api_key: SecretStr | None = None
+    anthropic_model: str = "claude-haiku-5-5"
+    # Claude imports per user per 24 hours (cost); then line by line.
+    llm_imports_per_day: Annotated[int, Field(ge=0)] = 5
     # Where the embedding model (~1.2 GB) is downloaded on first use; must be
     # writable and persistent, otherwise the model is downloaded again.
     models_cache_dir: Path = _DEFAULT_MODELS_DIR
