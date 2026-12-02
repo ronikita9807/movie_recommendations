@@ -4,6 +4,7 @@
     uv run python -m apps.cli vectorize     # embeddings for movies without them
     uv run python -m apps.cli import-tmdb --movies 20000 --series 10000
                                             # popular titles from TMDB (re-run safe)
+    uv run python -m apps.cli sync-catalog  # what the worker does nightly
 
 Settings come from the environment / .env, like the API. `vectorize` runs in
 the foreground and prints progress; Ctrl+C keeps the saved batches and the
@@ -77,10 +78,25 @@ def import_tmdb(container: Container, args: argparse.Namespace) -> None:
     print("New titles get search vectors with: python -m apps.cli vectorize")
 
 
+def sync_catalog(container: Container, args: argparse.Namespace) -> None:
+    settings = container.settings()
+    print("Syncing the catalog with TMDB (new popular titles, oldest refreshed)...")
+    report = container.catalog_sync_service().sync(
+        popular={
+            TitleKind.MOVIE: settings.catalog_sync_movies,
+            TitleKind.SERIES: settings.catalog_sync_series,
+        },
+        refresh=settings.catalog_refresh_per_run,
+    )
+    print(f"Done: {report}")
+    print("New titles get search vectors with: python -m apps.cli vectorize")
+
+
 COMMANDS = {
     "load-movies": load_movies,
     "vectorize": vectorize,
     "import-tmdb": import_tmdb,
+    "sync-catalog": sync_catalog,
 }
 
 

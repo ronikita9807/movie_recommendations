@@ -5,8 +5,8 @@
 #   deploy.sh <image@sha256:digest>
 #
 # Steps: pull -> db up -> migrations -> recreate api -> wait for /health ->
-# recreate bot. If the new api does not become healthy, the previous image is
-# started again (api and bot).
+# recreate bot and worker. If the new api does not become healthy, the previous
+# image is started again (api, bot, worker).
 # Migrations are applied while the old api is still serving, and they are not
 # rolled back, so every migration must stay compatible with the previous release
 # (expand -> contract).
@@ -61,8 +61,8 @@ echo "==> api"
 docker compose up -d --no-deps api
 
 if wait_healthy; then
-  echo "==> bot"
-  docker compose up -d --no-deps bot
+  echo "==> bot, worker"
+  docker compose up -d --no-deps bot worker
   echo "$NEW_IMAGE" > "$STATE_FILE"
   echo "==> deployed $NEW_IMAGE"
   # Manual commands (`docker compose run ...` without APP_IMAGE) use the local
@@ -91,7 +91,7 @@ if [[ -n "$previous_image" ]]; then
   echo "==> rolling back to $previous_image" >&2
   APP_IMAGE="$previous_image" docker compose up -d --no-deps api
   if wait_healthy; then
-    APP_IMAGE="$previous_image" docker compose up -d --no-deps bot
+    APP_IMAGE="$previous_image" docker compose up -d --no-deps bot worker
     echo "==> rolled back" >&2
   else
     echo "!! rollback is not healthy either" >&2

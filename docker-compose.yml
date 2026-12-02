@@ -91,6 +91,19 @@ services:
       api:
         condition: service_healthy
 
+  worker:
+    <<: *app
+    profiles: ["worker"]
+    command: ["python", "-m", "apps.worker"]
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:password@db:5432/pet_project_db
+      API_BASE_URL: http://api:8000
+      API_KEY: ${API_KEY:-}
+      TMDB_API_TOKEN: ${TMDB_API_TOKEN:-}
+    depends_on:
+      api:
+        condition: service_healthy
+
 volumes:
   postgres_data_pg17:
   models_cache:

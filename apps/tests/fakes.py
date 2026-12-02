@@ -114,6 +114,16 @@ class InMemoryMoviesRepository:
             if movie.kind is kind and movie.tmdb_id in tmdb_ids
         ]
 
+    def existing_tmdb_ids(self, kind: TitleKind, tmdb_ids: list[int]) -> set[int]:
+        return {m.tmdb_id for m in self.get_by_tmdb_ids(kind, tmdb_ids) if m.tmdb_id}
+
+    def least_recently_synced(self, limit: int) -> list[tuple[TitleKind, int]]:
+        synced = sorted(
+            (m for m in self.movies.values() if m.tmdb_id is not None),
+            key=lambda m: (m.tmdb_synced_at is not None, m.tmdb_synced_at, m.tmdb_id),
+        )
+        return [(m.kind, m.tmdb_id) for m in synced if m.tmdb_id is not None][:limit]
+
     def unlinked_title_keys(self) -> list[tuple[UUID, str, int]]:
         return [
             (movie.movie_id, movie.title, movie.release_year)
@@ -129,6 +139,7 @@ class InMemoryMovieVectorsRepository:
     def __init__(self, transactions: FakeTransactionManager) -> None:
         self._transactions = transactions
         self.saved_batches: list[list[MovieVector]] = []
+        self.deleted: list[UUID] = []
 
     def save(self, movie_vectors: list[MovieVector]) -> None:
         assert self._transactions.active, "save() must run inside a transaction"
@@ -136,6 +147,10 @@ class InMemoryMovieVectorsRepository:
 
     def delete(self) -> None:
         self.saved_batches.clear()
+
+    def delete_many(self, movie_ids: list[UUID]) -> None:
+        assert self._transactions.active, "delete_many() must run in a transaction"
+        self.deleted.extend(movie_ids)
 
 
 class StaticMoviesQueryService:

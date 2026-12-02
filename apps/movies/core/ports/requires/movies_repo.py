@@ -21,6 +21,14 @@ class MoviesRepository(Protocol):
 
     def get_by_tmdb_ids(self, kind: TitleKind, tmdb_ids: list[int]) -> list[Movie]: ...
 
+    def existing_tmdb_ids(self, kind: TitleKind, tmdb_ids: list[int]) -> set[int]:
+        """Which of `tmdb_ids` are already in the catalog."""
+        ...
+
+    def least_recently_synced(self, limit: int) -> list[tuple[TitleKind, int]]:
+        """(kind, tmdb_id) of TMDB titles synced longest ago, oldest first."""
+        ...
+
     def unlinked_title_keys(self) -> list[tuple[UUID, str, int]]:
         """(movie_id, title, release_year) of movies not linked to TMDB yet."""
         ...

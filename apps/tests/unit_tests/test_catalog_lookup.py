@@ -16,6 +16,7 @@ from apps.tests.fakes import (
     FakeCatalogSource,
     FakeTransactionManager,
     InMemoryMoviesRepository,
+    InMemoryMovieVectorsRepository,
     catalog_title,
 )
 
@@ -44,7 +45,9 @@ def _lookup() -> tuple[
     service = CatalogLookupService(
         catalog_source=source,
         movies_repo=movies,
-        catalog_import_service=CatalogImportService(source, movies, transactions),
+        catalog_import_service=CatalogImportService(
+            source, movies, InMemoryMovieVectorsRepository(transactions), transactions
+        ),
         transactions=transactions,
         on_titles_added=lambda: added_calls.append(1),
         clock=CLOCK,
