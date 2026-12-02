@@ -1,8 +1,8 @@
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import Field, SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 _DEFAULT_DATA_DIR = Path(__file__).resolve().parents[1] / "movies/core/service/data"
 _DEFAULT_MODELS_DIR = Path.home() / ".cache" / "movies-recommendations" / "models"
@@ -55,6 +55,16 @@ class BotSettings(BaseSettings):
     api_key: Annotated[SecretStr, Field(min_length=16)]
     # Who to ask for access; shown to users without an invite.
     admin_contact: str = "@ronikita"
+    # Telegram ids of the admins, comma-separated: `ADMIN_TELEGRAM_IDS=123,456`.
+    # Admins manage access from the bot (/invite, /users, /revoke).
+    admin_telegram_ids: Annotated[frozenset[int], NoDecode] = frozenset()
+
+    @field_validator("admin_telegram_ids", mode="before")
+    @classmethod
+    def _split_ids(cls, value: object) -> object:
+        if isinstance(value, str):
+            return frozenset(int(part) for part in value.split(",") if part.strip())
+        return value
 
 
 def get_settings() -> Settings:

@@ -14,6 +14,7 @@ from aiogram.types import (
 from apps.bot import texts
 from apps.bot.texts import SearchMode
 from apps.movies.core.ports.dto.movie import MovieDTO
+from apps.users.core.ports.dto.telegram_account import TelegramAccountDTO
 from apps.watchlists.core.domain.watchlist_entry import WatchStatus
 from apps.watchlists.core.ports.dto.watchlist import WatchlistItemDTO, WatchlistPageDTO
 
@@ -74,6 +75,22 @@ class ListCb(CallbackData, prefix="l"):
 
     status: WatchStatus | None = None
     page: int = 0
+
+
+class AccountsCb(CallbackData, prefix="aa"):
+    """Admin: show the list of accounts (also "cancel" of a revoke)."""
+
+
+class AskRevokeCb(CallbackData, prefix="ar"):
+    """Admin: ask to confirm revoking the access."""
+
+    account_id: UUID
+
+
+class RevokeCb(CallbackData, prefix="ad"):
+    """Admin: revoke confirmed."""
+
+    account_id: UUID
 
 
 LIST_PAGE_SIZE = 10
@@ -189,3 +206,26 @@ def watchlist(
         ]
     )
     return InlineKeyboardMarkup(inline_keyboard=[row for row in rows if row])
+
+
+def accounts(items: Sequence[TelegramAccountDTO]) -> InlineKeyboardMarkup:
+    buttons = [
+        _button(
+            "🗑 " + texts.account_label(a.telegram_username, a.telegram_id),
+            AskRevokeCb(account_id=a.telegram_account_id),
+        )
+        for a in items
+    ]
+    rows = [buttons[i : i + 2] for i in range(0, len(buttons), 2)]
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def revoke_confirmation(account_id: UUID) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                _button(texts.REVOKE_CONFIRM, RevokeCb(account_id=account_id)),
+                _button(texts.CANCEL, AccountsCb()),
+            ]
+        ]
+    )
