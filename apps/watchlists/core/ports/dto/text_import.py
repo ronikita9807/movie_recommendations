@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from enum import StrEnum
+from uuid import UUID
 
 from pydantic import UUID4, ConfigDict, JsonValue
 
@@ -58,45 +59,30 @@ class TitleCandidateDTO(BaseDTOModel):
     tmdb_votes: int | None
 
 
-class ImportItemDTO(BaseDTOModel):
-    model_config = ConfigDict(
-        json_schema_extra={
-            "examples": [
-                {
-                    "query": "Титаник",
-                    "year": 1997,
-                    "status": "matched",
-                    "candidates": [_CANDIDATE_EXAMPLE],
-                    "inList": False,
-                }
-            ]
-        }
-    )
+@dataclass(frozen=True)
+class TitleChoice:
+    """A title from the user's list with several possible catalog titles."""
 
-    # The title as it was found in the text
-    query: str
-    year: int | None
-    status: MatchStatus
-    # matched: exactly one; ambiguous: up to 3, best first; not_found: none
+    title: ExtractedTitle
     candidates: list[TitleCandidateDTO]
-    # matched title is already in the user's list (it will be skipped)
-    in_list: bool
 
 
-class ImportPreviewDTO(BaseDTOModel):
+@dataclass(frozen=True)
+class TitleResolution:
+    # Per choice, in the same order: the chosen movie or None (none fits)
+    chosen: list[UUID | None]
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+class WatchlistImportResultDTO(BaseDTOModel):
     model_config = ConfigDict(
         json_schema_extra={
             "examples": [
                 {
-                    "items": [
-                        {
-                            "query": "Титаник",
-                            "year": 1997,
-                            "status": "matched",
-                            "candidates": [_CANDIDATE_EXAMPLE],
-                            "inList": False,
-                        }
-                    ],
+                    "added": [_CANDIDATE_EXAMPLE],
+                    "alreadyInList": [],
+                    "notFound": ["Папик"],
                     "extractor": "claude",
                     "llmLimitReached": False,
                 }
@@ -104,9 +90,14 @@ class ImportPreviewDTO(BaseDTOModel):
         }
     )
 
-    items: list[ImportItemDTO]
+    # Added with the requested status, in the order of the list
+    added: list[TitleCandidateDTO]
+    # Were in the list already: kept with their status
+    already_in_list: list[TitleCandidateDTO]
+    # Titles as written that matched nothing in the catalog
+    not_found: list[str]
     extractor: Extractor
-    # Claude imports for the last 24 hours are used up: parsed line by line
+    # Claude imports for the last 24 hours are used up: parsed without it
     llm_limit_reached: bool
 
 

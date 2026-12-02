@@ -28,10 +28,9 @@ from apps.watchlists.core.ports.commands.watchlist import (
     WatchlistStatusPublicCommand,
 )
 from apps.watchlists.core.ports.dto.text_import import (
-    ImportItemDTO,
-    ImportPreviewDTO,
     TitleCandidateDTO,
     WatchlistBulkAddedDTO,
+    WatchlistImportResultDTO,
 )
 from apps.watchlists.core.ports.dto.watchlist import WatchlistItemDTO, WatchlistPageDTO
 
@@ -54,8 +53,7 @@ MODELS_WITH_EXAMPLES: list[type[BaseModel]] = [
     WatchlistImportPublicCommand,
     WatchlistBulkAddPublicCommand,
     TitleCandidateDTO,
-    ImportItemDTO,
-    ImportPreviewDTO,
+    WatchlistImportResultDTO,
     WatchlistBulkAddedDTO,
 ]
 

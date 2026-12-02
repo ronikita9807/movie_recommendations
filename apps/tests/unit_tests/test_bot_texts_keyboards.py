@@ -11,10 +11,8 @@ from apps.movies.core.ports.dto.movie import MovieDTO
 from apps.watchlists.core.domain.text_import import Extractor
 from apps.watchlists.core.domain.watchlist_entry import WatchStatus
 from apps.watchlists.core.ports.dto.text_import import (
-    ImportItemDTO,
-    ImportPreviewDTO,
-    MatchStatus,
     TitleCandidateDTO,
+    WatchlistImportResultDTO,
 )
 from apps.watchlists.core.ports.dto.watchlist import WatchlistItemDTO, WatchlistPageDTO
 
@@ -214,34 +212,31 @@ def test_help_credits_tmdb() -> None:
     assert "themoviedb.org" in texts.HELP
 
 
-def test_import_summary_of_the_longest_list_fits_a_telegram_message() -> None:
+def test_import_result_of_the_longest_list_is_split_into_telegram_messages() -> None:
     long_title = "Очень длинное название фильма " * 5
-    candidate = TitleCandidateDTO(
-        movie_id=uuid4(),
-        kind=TitleKind.SERIES,
-        title=long_title,
-        title_ru=long_title.upper(),
-        release_year=2000,
-        tmdb_votes=None,
-    )
-    items = [
-        ImportItemDTO(
-            query=long_title,
-            year=None,
-            status=status,
-            candidates=[candidate] if status is not MatchStatus.NOT_FOUND else [],
-            in_list=in_list,
+    added = [
+        TitleCandidateDTO(
+            movie_id=uuid4(),
+            kind=TitleKind.SERIES,
+            title=long_title,
+            title_ru=long_title.upper(),
+            release_year=2000,
+            tmdb_votes=None,
         )
-        for status, in_list in [
-            (MatchStatus.MATCHED, False),
-            (MatchStatus.MATCHED, True),
-            (MatchStatus.AMBIGUOUS, False),
-            (MatchStatus.NOT_FOUND, False),
-        ]
-        for _ in range(50)
+        for _ in range(400)
     ]
-    preview = ImportPreviewDTO(
-        items=items, extractor=Extractor.LINES, llm_limit_reached=True
+    result = WatchlistImportResultDTO(
+        added=added,
+        already_in_list=added[:5],
+        not_found=[long_title] * 50,
+        extractor=Extractor.LINES,
+        llm_limit_reached=True,
     )
 
-    assert len(texts.import_summary(preview)) <= 4096
+    messages = texts.import_result(result)
+
+    assert len(messages) > 1
+    assert all(len(m) <= 4096 for m in messages)
+    joined = "\n".join(messages)
+    assert "400. " in joined
+    assert "и ещё 20" in joined

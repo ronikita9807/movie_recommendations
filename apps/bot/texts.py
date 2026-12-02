@@ -12,10 +12,8 @@ from apps.movies.core.ports.dto.movie import MovieDTO
 from apps.users.core.ports.dto.telegram_account import TelegramAccountDTO
 from apps.watchlists.core.domain.watchlist_entry import WatchStatus
 from apps.watchlists.core.ports.dto.text_import import (
-    ImportItemDTO,
-    ImportPreviewDTO,
-    MatchStatus,
     TitleCandidateDTO,
+    WatchlistImportResultDTO,
 )
 from apps.watchlists.core.ports.dto.watchlist import WatchlistItemDTO, WatchlistPageDTO
 
@@ -61,8 +59,9 @@ HELP = (
     f"<b>{BUTTON_MY_LIST}</b> или /list — твой список с оценками.\n"
     "В карточке фильма можно добавить его в список, сменить статус и поставить "
     "оценку от 1 до 10.\n\n"
-    f"<b>{BUTTON_IMPORT}</b> или /import — пришли свой список текстом, каждое "
-    "название с новой строки: найду их в каталоге и добавлю.\n\n"
+    f"<b>{BUTTON_IMPORT}</b> или /import — выбери статус и пришли свой список "
+    "текстом, каждое название с новой строки: найду и сразу добавлю, лишнее "
+    "потом можно убрать.\n\n"
     f"{TMDB_ATTRIBUTION}"
 )
 ASK_NAME = "Введи название фильма или сериала — по-русски или по-английски."
@@ -209,23 +208,25 @@ def watchlist_page(
 
 # --- import ------------------------------------------------------------------
 
-ASK_IMPORT = (
-    "Пришли список одним сообщением: каждое название с новой строки. Номера, "
-    "годы, оценки и комментарии можно не убирать — разберусь."
-)
-IMPORTING = "📥 Разбираю список…"
+ASK_IMPORT_STATUS = "📥 Импорт списка. Как отметить фильмы и сериалы из него?"
+IMPORTING = "📥 Разбираю список и добавляю…"
 IMPORT_NOTHING_FOUND = "Не нашёл в тексте ни одного фильма или сериала из каталога."
-IMPORT_SKIP = "Пропустить"
-IMPORT_NOTHING_TO_ADD = "Добавлять нечего: всё уже в списке."
-IMPORT_CANCELLED = "Импорт отменён."
-ASK_IMPORT_STATUS = "С каким статусом добавить?"
-# Telegram messages are at most 4096 characters: long sections are cut.
-IMPORT_SECTION_LIMIT = 15
+BUTTON_REMOVE_EXTRA = "✏️ Убрать лишнее"
+# Telegram messages are at most 4096 characters: a long result is split.
+MESSAGE_LIMIT = 4000
 IMPORT_TITLE_LIMIT = 40
+NOT_FOUND_LIMIT = 30
+
+
+def ask_import_list(status: WatchStatus) -> str:
+    return (
+        f"Отмечу как «{STATUS_LABELS[status]}».\n\n"
+        "Пришли список одним сообщением: каждое название с новой строки. Номера, "
+        "годы, оценки и комментарии можно не убирать — разберусь и сразу добавлю."
+    )
 
 
 def candidate_title(candidate: TitleCandidateDTO) -> str:
-    """Shortened: also used as button text (Telegram cuts long buttons)."""
     title_ru = candidate.title_ru and _truncate(candidate.title_ru, IMPORT_TITLE_LIMIT)
     return movie_title(
         _truncate(candidate.title, IMPORT_TITLE_LIMIT),
@@ -235,52 +236,80 @@ def candidate_title(candidate: TitleCandidateDTO) -> str:
     )
 
 
-def _section(header: str, lines: Sequence[str]) -> list[str]:
-    if not lines:
-        return []
-    shown = list(lines[:IMPORT_SECTION_LIMIT])
-    if len(lines) > IMPORT_SECTION_LIMIT:
-        shown.append(f"…и ещё {len(lines) - IMPORT_SECTION_LIMIT}")
-    return ["", f"<b>{header} ({len(lines)}):</b>", *shown]
+def _split(lines: Sequence[str]) -> list[str]:
+    """Messages of whole lines, each within MESSAGE_LIMIT."""
+    messages: list[str] = []
+    current: list[str] = []
+    for line in lines:
+        if current and len("\n".join([*current, line])) > MESSAGE_LIMIT:
+            messages.append("\n".join(current))
+            current = []
+        current.append(line)
+    if current:
+        messages.append("\n".join(current))
+    return messages
 
 
-def _quoted(item: ImportItemDTO) -> str:
-    return f"«{escape(_truncate(item.query, IMPORT_TITLE_LIMIT))}»"
-
-
-def import_summary(preview: ImportPreviewDTO) -> str:
-    def items(status: MatchStatus, in_list: bool = False) -> list[ImportItemDTO]:
-        return [i for i in preview.items if i.status is status and i.in_list == in_list]
-
-    lines = [f"📥 Нашёл в тексте названий: {len(preview.items)}"]
-    lines += _section(
-        "✅ Добавлю",
-        [candidate_title(i.candidates[0]) for i in items(MatchStatus.MATCHED)],
-    )
-    if in_list := items(MatchStatus.MATCHED, in_list=True):
-        lines += ["", f"<b>☑️ Уже в списке:</b> {len(in_list)}"]
-    lines += _section("❓ Уточню", [_quoted(i) for i in items(MatchStatus.AMBIGUOUS)])
-    lines += _section(
-        "❌ Нет в каталоге", [_quoted(i) for i in items(MatchStatus.NOT_FOUND)]
-    )
-    if preview.llm_limit_reached:
+def import_result(result: WatchlistImportResultDTO) -> list[str]:
+    """The result as one or more messages; titles are numbered for removal."""
+    if not result.added and not result.already_in_list:
+        lines = [IMPORT_NOTHING_FOUND]
+    else:
+        lines = [f"<b>✅ Добавил в список: {len(result.added)}</b>"]
+        lines += [
+            f"{number}. {candidate_title(movie)}"
+            for number, movie in enumerate(result.added, start=1)
+        ]
+        if result.already_in_list:
+            lines += ["", f"☑️ Уже были в списке: {len(result.already_in_list)}"]
+    if result.not_found:
+        shown = [
+            f"«{escape(_truncate(title, IMPORT_TITLE_LIMIT))}»"
+            for title in result.not_found[:NOT_FOUND_LIMIT]
+        ]
+        more = len(result.not_found) - NOT_FOUND_LIMIT
+        lines += [
+            "",
+            f"❌ Не нашёл ({len(result.not_found)}): "
+            + ", ".join(shown)
+            + (f" и ещё {more}" if more > 0 else ""),
+        ]
+    if result.llm_limit_reached:
         lines += [
             "",
             "<i>Умный разбор на сегодня исчерпан, разобрал по строкам — "
             "проверь результат.</i>",
         ]
-    return "\n".join(lines)
+    if result.added:
+        lines += [
+            "",
+            f"Что-то лишнее или не то — нажми «{BUTTON_REMOVE_EXTRA}» и пришли номера.",
+        ]
+    return _split(lines)
 
 
-def import_question(item: ImportItemDTO, number: int, total: int) -> str:
-    return f"Уточни {number} из {total}: {_quoted(item)} — что из этого?"
+def ask_numbers_to_remove(total: int) -> str:
+    return (
+        f"Пришли номера из списка выше (от 1 до {total}) через пробел или запятую, "
+        "можно диапазоны: <code>3 17 10-15</code>"
+    )
 
 
-def import_done(added: int, skipped: int) -> str:
-    text = f"✅ Добавлено в список: {added}."
-    if skipped:
-        text += f" Уже были в списке: {skipped}."
-    return text + "\n\n/list — посмотреть список."
+def bad_numbers(total: int) -> str:
+    return (
+        f"Не понял номера. Нужны числа от 1 до {total}, например: "
+        "<code>3 17 10-15</code>"
+    )
+
+
+def removed_from_list(titles: Sequence[str], remaining: int) -> str:
+    shown = ", ".join(escape(t) for t in titles[:NOT_FOUND_LIMIT])
+    more = len(titles) - NOT_FOUND_LIMIT
+    return (
+        f"🗑 Убрал из списка ({len(titles)}): {shown}"
+        + (f" и ещё {more}" if more > 0 else "")
+        + f"\n\nИз импорта в списке осталось: {remaining}."
+    )
 
 
 # --- admin -----------------------------------------------------------------

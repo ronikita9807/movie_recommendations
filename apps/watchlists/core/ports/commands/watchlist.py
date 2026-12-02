@@ -32,13 +32,20 @@ MAX_BULK_MOVIES = 400
 class WatchlistImportPublicCommand(PublicCommand):
     model_config = ConfigDict(
         json_schema_extra={
-            "examples": [{"text": "1. Титаник (1997) — 9/10\nBreaking Bad\nДюна"}]
+            "examples": [
+                {
+                    "text": "1. Титаник (1997) — 9/10\nBreaking Bad\nДюна",
+                    "status": "watched",
+                }
+            ]
         }
     )
 
     text: Annotated[
         str, Field(min_length=1, max_length=MAX_IMPORT_TEXT_LENGTH, pattern=r"\S")
     ]
+    # Every found title is added with it
+    status: WatchStatus
 
 
 class WatchlistBulkAddPublicCommand(PublicCommand):

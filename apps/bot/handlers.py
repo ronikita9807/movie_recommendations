@@ -111,7 +111,7 @@ def _build_main_router(api: MoviesApiClient, memory: BotMemory) -> Router:
 
     @router.message(CommandStart())
     async def start(message: Message, event_from_user: User) -> None:
-        memory.awaiting_import.discard(event_from_user.id)
+        memory.cancel_pending(event_from_user.id)
         name = message.from_user.first_name if message.from_user else ""
         await message.answer(texts.welcome(name), reply_markup=keyboards.main_menu())
 
@@ -121,13 +121,13 @@ def _build_main_router(api: MoviesApiClient, memory: BotMemory) -> Router:
 
     @router.message(F.text == texts.BUTTON_BY_NAME)
     async def mode_by_name(message: Message, event_from_user: User) -> None:
-        memory.awaiting_import.discard(event_from_user.id)
+        memory.cancel_pending(event_from_user.id)
         memory.modes[event_from_user.id] = SearchMode.NAME
         await message.answer(texts.ASK_NAME)
 
     @router.message(F.text == texts.BUTTON_BY_DESCRIPTION)
     async def mode_by_description(message: Message, event_from_user: User) -> None:
-        memory.awaiting_import.discard(event_from_user.id)
+        memory.cancel_pending(event_from_user.id)
         memory.modes[event_from_user.id] = SearchMode.DESCRIPTION
         await message.answer(texts.ASK_DESCRIPTION)
 

@@ -62,8 +62,10 @@ from apps.watchlists.core.service.watchlist_import_service import (
     WatchlistImportService,
 )
 from apps.watchlists.core.service.watchlist_service import WatchlistService
-from apps.watchlists.infra.extractors.claude_title_extractor import (
+from apps.watchlists.infra.extractors.claude_titles import (
+    create_claude_client,
     create_claude_title_extractor,
+    create_claude_title_resolver,
 )
 from apps.watchlists.infra.persistence.database.text_import.sql_text_imports_repo import (  # noqa: E501
     PostgreSQLTextImportsRepository,
@@ -239,8 +241,9 @@ class Container(containers.DeclarativeContainer):
         title_lookup=catalog_lookup_service,
     )
     # None without ANTHROPIC_API_KEY: imports parse the text line by line.
-    llm_title_extractor = providers.Singleton(
-        create_claude_title_extractor,
+    # None without ANTHROPIC_API_KEY: imports then work without the LLM.
+    claude_client = providers.Singleton(
+        create_claude_client,
         api_key=providers.Callable(
             lambda settings: (
                 settings.anthropic_api_key.get_secret_value()
@@ -249,15 +252,26 @@ class Container(containers.DeclarativeContainer):
             ),
             settings,
         ),
+    )
+    llm_title_extractor = providers.Singleton(
+        create_claude_title_extractor,
+        client=claude_client,
+        model=settings.provided.anthropic_model,
+    )
+    llm_title_resolver = providers.Singleton(
+        create_claude_title_resolver,
+        client=claude_client,
         model=settings.provided.anthropic_model,
     )
     watchlist_import_service = providers.Singleton(
         WatchlistImportService,
         llm_extractor=llm_title_extractor,
         line_extractor=providers.Singleton(LineTitleExtractor),
+        llm_resolver=llm_title_resolver,
         title_match_query_service=title_match_query_service,
+        title_lookup=catalog_lookup_service,
+        watchlist_repo=watchlist_repo,
         text_imports_repo=text_imports_repo,
         transactions=db,
         llm_imports_per_day=settings.provided.llm_imports_per_day,
-        title_lookup=catalog_lookup_service,
     )

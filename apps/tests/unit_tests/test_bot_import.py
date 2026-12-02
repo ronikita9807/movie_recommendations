@@ -7,17 +7,19 @@ from typing import Any
 from uuid import uuid4
 
 import httpx
+import pytest
 from aiogram import Bot, Dispatcher
 from aiogram.types import CallbackQuery, Message, Update, User
 
 from apps.bot import texts
 from apps.bot.api_client import MoviesApiClient
 from apps.bot.handlers import build_router
-from apps.bot.keyboards import ImportCancelCb, ImportPickCb, ImportStatusCb
+from apps.bot.importing import parse_numbers
+from apps.bot.keyboards import ImportRemoveCb, ImportStatusCb
 from apps.bot.memory import BotMemory
 from apps.tests.bot_fakes import CHAT, RecordingSession
 from apps.watchlists.core.domain.watchlist_entry import WatchStatus
-from apps.watchlists.core.ports.dto.text_import import ImportPreviewDTO
+from apps.watchlists.core.ports.dto.text_import import WatchlistImportResultDTO
 
 USER = User(id=42, is_bot=False, first_name="Harry", username="harry_potter")
 USER_ID = str(uuid4())
@@ -36,48 +38,21 @@ def _candidate(title: str, year: int) -> dict[str, Any]:
 
 TITANIC = _candidate("Titanic", 1997)
 HEAT = _candidate("Heat", 1995)
-DUNE_2021, DUNE_1984 = _candidate("Dune", 2021), _candidate("Dune", 1984)
-PREVIEW: dict[str, Any] = {
-    "items": [
-        {
-            "query": "Титаник",
-            "year": None,
-            "status": "matched",
-            "candidates": [TITANIC],
-            "inList": False,
-        },
-        {
-            "query": "Heat",
-            "year": None,
-            "status": "matched",
-            "candidates": [HEAT],
-            "inList": True,
-        },
-        {
-            "query": "Дюна",
-            "year": None,
-            "status": "ambiguous",
-            "candidates": [DUNE_2021, DUNE_1984],
-            "inList": False,
-        },
-        {
-            "query": "Zzz",
-            "year": None,
-            "status": "not_found",
-            "candidates": [],
-            "inList": False,
-        },
-    ],
+DUNE = _candidate("Dune", 2021)
+RESULT: dict[str, Any] = {
+    "added": [TITANIC, HEAT, DUNE],
+    "alreadyInList": [],
+    "notFound": ["Zzz"],
     "extractor": "claude",
     "llmLimitReached": False,
 }
 
 
 class FakeImportApi:
-    def __init__(self, preview: dict[str, Any] = PREVIEW) -> None:
-        self.preview = preview
-        self.imported: list[str] = []
-        self.bulk: list[dict[str, Any]] = []
+    def __init__(self, result: dict[str, Any] = RESULT) -> None:
+        self.result = result
+        self.imported: list[dict[str, Any]] = []
+        self.removed: list[str] = []
         self.searched = False
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -87,14 +62,11 @@ class FakeImportApi:
                 200, json={"userId": USER_ID, "userName": "harry", "name": "Harry"}
             )
         if path.endswith("/watchlist/import"):
-            self.imported.append(json.loads(request.content)["text"])
-            return httpx.Response(200, json=self.preview)
-        if path.endswith("/watchlist/bulk"):
-            body = json.loads(request.content)
-            self.bulk.append(body)
-            return httpx.Response(
-                200, json={"added": len(body["movieIds"]), "skipped": 0}
-            )
+            self.imported.append(json.loads(request.content))
+            return httpx.Response(200, json=self.result)
+        if request.method == "DELETE" and "/watchlist/" in path:
+            self.removed.append(path.rsplit("/", 1)[1])
+            return httpx.Response(204)
         if path.startswith("/movies/"):
             self.searched = True
             return httpx.Response(200, json=[])
@@ -148,72 +120,69 @@ def _callback(data: str, update_id: int) -> Update:
 
 
 LIST_TEXT = "1. Титаник\n2. Heat\n3. Дюна\n4. Zzz"
+WATCHED = ImportStatusCb(status=WatchStatus.WATCHED).pack()
 
 
-def test_import_resolves_ambiguous_then_adds_chosen_with_status() -> None:
+def test_import_status_then_list_is_saved_at_once() -> None:
     api = FakeImportApi()
 
     session = _run(
-        api,
-        _message("/import", 1),
-        _message(LIST_TEXT, 2),
-        _callback(ImportPickCb(session=1, item=2, choice=1).pack(), 3),
-        _callback(ImportStatusCb(session=1, status=WatchStatus.WATCHED).pack(), 4),
+        api, _message("/import", 1), _callback(WATCHED, 2), _message(LIST_TEXT, 3)
     )
 
-    assert api.imported == [LIST_TEXT]
+    assert api.imported == [{"text": LIST_TEXT, "status": "watched"}]
     assert not api.searched
-    assert api.bulk == [
-        {"movieIds": [TITANIC["movieId"], DUNE_1984["movieId"]], "status": "watched"}
-    ]
-    summary = texts.import_summary(ImportPreviewDTO.model_validate(PREVIEW))
+    result = WatchlistImportResultDTO.model_validate(RESULT)
     assert session.texts() == [
-        texts.ASK_IMPORT,
+        texts.ASK_IMPORT_STATUS,
+        texts.ask_import_list(WatchStatus.WATCHED),
         texts.IMPORTING,
-        summary,
-        texts.import_question(ImportPreviewDTO.model_validate(PREVIEW).items[2], 1, 1),
-        f"{texts.ASK_IMPORT_STATUS} Названий: 2.",
-        texts.import_done(2, 0),
+        *texts.import_result(result),
     ]
-    assert "Titanic (1997)" in summary and "«Zzz»" in summary
+    assert "1. Titanic (1997)" in session.texts()[-1]
 
 
-def test_import_skip_ambiguous_adds_only_matched() -> None:
-    api = FakeImportApi()
-
-    _run(
-        api,
-        _message("📥 Импорт", 1),
-        _message(LIST_TEXT, 2),
-        _callback(ImportPickCb(session=1, item=2, choice=-1).pack(), 3),
-        _callback(ImportStatusCb(session=1, status=WatchStatus.PLANNED).pack(), 4),
-    )
-
-    assert api.bulk == [{"movieIds": [TITANIC["movieId"]], "status": "planned"}]
-
-
-def test_import_cancel_adds_nothing() -> None:
+def test_remove_extra_by_numbers_deletes_them_from_the_list() -> None:
     api = FakeImportApi()
 
     session = _run(
         api,
         _message("/import", 1),
-        _message(LIST_TEXT, 2),
-        _callback(ImportCancelCb(session=1).pack(), 3),
-        _callback(ImportStatusCb(session=1, status=WatchStatus.PLANNED).pack(), 4),
+        _callback(WATCHED, 2),
+        _message(LIST_TEXT, 3),
+        _callback(ImportRemoveCb(session=1).pack(), 4),
+        _message("1, 3", 5),
     )
 
-    assert api.bulk == []
-    assert texts.IMPORT_CANCELLED in session.texts()
+    assert api.removed == [TITANIC["movieId"], DUNE["movieId"]]
+    assert session.texts()[-1] == texts.removed_from_list(["Titanic", "Dune"], 1)
+
+
+def test_remove_bad_numbers_asks_again() -> None:
+    api = FakeImportApi()
+
+    session = _run(
+        api,
+        _message("/import", 1),
+        _callback(WATCHED, 2),
+        _message(LIST_TEXT, 3),
+        _callback(ImportRemoveCb(session=1).pack(), 4),
+        _message("убери титаник", 5),
+        _message("2", 6),
+    )
+
+    assert texts.bad_numbers(3) in session.texts()
+    assert api.removed == [HEAT["movieId"]]
 
 
 def test_import_nothing_found_says_so() -> None:
-    preview = {**PREVIEW, "items": [PREVIEW["items"][3]]}
-    api = FakeImportApi(preview)
+    api = FakeImportApi({**RESULT, "added": [], "notFound": ["Zzz"]})
 
-    session = _run(api, _message("/import", 1), _message("Zzz", 2))
+    session = _run(
+        api, _message("/import", 1), _callback(WATCHED, 2), _message("Zzz", 3)
+    )
 
-    assert session.texts()[-1] == texts.IMPORT_NOTHING_FOUND
+    assert session.texts()[-1].startswith(texts.IMPORT_NOTHING_FOUND)
 
 
 def test_menu_button_while_waiting_for_list_cancels_import() -> None:
@@ -222,13 +191,14 @@ def test_menu_button_while_waiting_for_list_cancels_import() -> None:
     session = _run(
         api,
         _message("/import", 1),
-        _message(texts.BUTTON_BY_NAME, 2),
-        _message("Titanic", 3),
+        _callback(WATCHED, 2),
+        _message(texts.BUTTON_BY_NAME, 3),
+        _message("Titanic", 4),
     )
 
     assert api.imported == []
     assert api.searched
-    assert session.texts()[1] == texts.ASK_NAME
+    assert texts.ASK_NAME in session.texts()
 
 
 def test_text_without_import_is_not_imported() -> None:
@@ -237,3 +207,21 @@ def test_text_without_import_is_not_imported() -> None:
     _run(api, _message(LIST_TEXT, 1))
 
     assert api.imported == []
+
+
+@pytest.mark.parametrize(
+    ("text", "numbers"),
+    [
+        ("3", {3}),
+        ("1, 3 5", {1, 3, 5}),
+        ("2-4", {2, 3, 4}),
+        ("1 — 2, 5", {1, 2, 5}),
+        ("0", None),
+        ("6", None),
+        ("4-2", None),
+        ("три", None),
+        ("", None),
+    ],
+)
+def test_parse_numbers(text: str, numbers: set[int] | None) -> None:
+    assert parse_numbers(text, total=5) == numbers

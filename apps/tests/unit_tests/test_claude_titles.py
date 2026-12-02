@@ -3,19 +3,27 @@
 import json
 from collections.abc import Callable
 from typing import Any
+from uuid import uuid4
 
 import anthropic
 import httpx2
 import pytest
 
 from apps.movies.core.domain.movie import TitleKind
-from apps.watchlists.core.ports.dto.text_import import ExtractedTitle
-from apps.watchlists.core.ports.requires.title_extractor import (
-    TitleExtractorUnavailableError,
+from apps.watchlists.core.ports.dto.text_import import (
+    ExtractedTitle,
+    TitleCandidateDTO,
+    TitleChoice,
 )
-from apps.watchlists.infra.extractors.claude_title_extractor import (
+from apps.watchlists.core.ports.requires.title_extractor import (
+    LlmUnavailableError,
+)
+from apps.watchlists.infra.extractors.claude_titles import (
     ClaudeTitleExtractor,
+    ClaudeTitleResolver,
+    create_claude_client,
     create_claude_title_extractor,
+    create_claude_title_resolver,
 )
 
 MODEL = "claude-haiku-5-5"
@@ -87,7 +95,7 @@ def test_extract_cut_off_answer_is_unavailable() -> None:
         )
     )
 
-    with pytest.raises(TitleExtractorUnavailableError):
+    with pytest.raises(LlmUnavailableError):
         extractor.extract("Heat")
 
 
@@ -98,13 +106,65 @@ def test_extract_api_error_is_unavailable() -> None:
         )
     )
 
-    with pytest.raises(TitleExtractorUnavailableError):
+    with pytest.raises(LlmUnavailableError):
         extractor.extract("Heat")
 
 
 def test_create_without_key_returns_none() -> None:
+    assert create_claude_client(None) is None
+    assert create_claude_client("") is None
     assert create_claude_title_extractor(None, MODEL) is None
-    assert create_claude_title_extractor("", MODEL) is None
+    assert create_claude_title_resolver(None, MODEL) is None
+
+
+DUNE_2021 = TitleCandidateDTO(
+    movie_id=uuid4(),
+    kind=TitleKind.MOVIE,
+    title="Dune",
+    title_ru="Дюна",
+    release_year=2021,
+    tmdb_votes=12000,
+)
+DUNE_1984 = DUNE_2021.model_copy(update={"movie_id": uuid4(), "release_year": 1984})
+MAJOR_LEAGUE = DUNE_2021.model_copy(
+    update={"movie_id": uuid4(), "title": "Major League", "title_ru": None}
+)
+
+
+def test_resolve_sends_numbered_items_and_maps_choices_back() -> None:
+    requests: list[dict[str, Any]] = []
+    answer = {
+        "choices": [
+            {"item": 1, "candidate": 2},
+            {"item": 2, "candidate": None},
+            {"item": 3, "candidate": 7},  # out of range: ignored
+        ]
+    }
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(json.loads(request.content))
+        return httpx2.Response(200, json=_message(answer))
+
+    choices = [
+        TitleChoice(ExtractedTitle("Дюна", year=1984), [DUNE_2021, DUNE_1984]),
+        TitleChoice(ExtractedTitle("Мажор", kind=TitleKind.SERIES), [MAJOR_LEAGUE]),
+        TitleChoice(ExtractedTitle("Dune"), [DUNE_2021]),
+    ]
+    client = anthropic.Anthropic(
+        api_key="test-key",
+        max_retries=0,
+        http_client=httpx2.Client(transport=httpx2.MockTransport(handler)),
+    )
+
+    resolution = ClaudeTitleResolver(client, MODEL).resolve(choices)
+
+    assert resolution.chosen == [DUNE_1984.movie_id, None, None]
+    assert (resolution.input_tokens, resolution.output_tokens) == (150, 60)
+    (body,) = requests
+    content = body["messages"][0]["content"]
+    assert "1. Дюна (year: 1984)" in content
+    assert "   2) Dune / Дюна, 1984, movie" in content
+    assert "2. Мажор (kind: series)" in content
 
 
 def test_extract_answer_cut_off_mid_json_is_unavailable() -> None:
@@ -122,5 +182,5 @@ def test_extract_answer_cut_off_mid_json_is_unavailable() -> None:
     }
     extractor = _extractor(lambda _: httpx2.Response(200, json=cut))
 
-    with pytest.raises(TitleExtractorUnavailableError):
+    with pytest.raises(LlmUnavailableError):
         extractor.extract("Папик")

@@ -22,10 +22,12 @@ from apps.watchlists.core.domain.text_import import Extractor, TextImport
 from apps.watchlists.core.domain.watchlist_entry import WatchlistEntry
 from apps.watchlists.core.ports.dto.text_import import (
     TitleCandidateDTO,
+    TitleChoice,
     TitleExtraction,
+    TitleResolution,
 )
 from apps.watchlists.core.ports.requires.title_extractor import (
-    TitleExtractorUnavailableError,
+    LlmUnavailableError,
 )
 
 
@@ -406,7 +408,7 @@ class FakeTitleExtractor:
     def extract(self, text: str) -> TitleExtraction:
         self.calls += 1
         if self.extraction is None:
-            raise TitleExtractorUnavailableError("LLM is down")
+            raise LlmUnavailableError("LLM is down")
         return self.extraction
 
 
@@ -445,3 +447,22 @@ class FakeTitleLookup:
         found = [self._external.pop(q) for q in queries if q in self._external]
         self._catalog.candidates.extend(found)
         return len(found)
+
+
+class FakeTitleResolver:
+    """Picks the candidate with the given movie_id per title as written
+    (missing title -> None), or fails like an unavailable LLM."""
+
+    def __init__(self, picks: dict[str, UUID] | None) -> None:
+        self.picks = picks
+        self.calls: list[list[str]] = []
+
+    def resolve(self, choices: Sequence[TitleChoice]) -> TitleResolution:
+        self.calls.append([choice.title.title for choice in choices])
+        if self.picks is None:
+            raise LlmUnavailableError("LLM is down")
+        return TitleResolution(
+            chosen=[self.picks.get(choice.title.title) for choice in choices],
+            input_tokens=50,
+            output_tokens=10,
+        )
