@@ -21,7 +21,8 @@ logger = logging.getLogger(__name__)
 
 # ~4096 characters of input give at most ~200 titles of ~30 tokens each.
 MAX_OUTPUT_TOKENS = 8192
-TIMEOUT_SECONDS = 60.0
+# The bot waits up to 120 s for the whole import (IMPORT_TIMEOUT_SECONDS).
+TIMEOUT_SECONDS = 45.0
 
 SYSTEM_PROMPT = """\
 You extract movie and TV series titles from a person's list. The list is \
@@ -111,6 +112,6 @@ def create_claude_title_extractor(
     if not api_key:
         return None
     client = anthropic.Anthropic(
-        api_key=api_key, timeout=TIMEOUT_SECONDS, max_retries=2
+        api_key=api_key, timeout=TIMEOUT_SECONDS, max_retries=1
     )
     return ClaudeTitleExtractor(client, model)
